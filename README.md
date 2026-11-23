@@ -1,1 +1,1 @@
-# Test-to-SQL
+# Text-to-SQL
