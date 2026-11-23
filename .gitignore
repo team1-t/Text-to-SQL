@@ -151,6 +151,8 @@ activemq-data/
 
 # Environments
 .env
+.env.*
+!.env.example
 .envrc
 .venv
 env/
@@ -221,3 +223,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Node.js dependencies
+node_modules/
+
+# Local Docker Compose overrides
+/compose.override.yaml
+/compose.override.yml
+
+# Local secret files
+/secrets/
