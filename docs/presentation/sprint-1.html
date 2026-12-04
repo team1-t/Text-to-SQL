@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Text-to-SQL — Спринт 1</title>
+  <style>
+    :root {
+      --ink: #303030;
+      --muted: #585858;
+      --paper: #fff;
+      --mist: #eeeef0;
+      --graphite: #303030;
+      --yellow: #ffdf39;
+      --lemon: #ffe66b;
+      --line: #dedee0;
+      --font: Arial, "Segoe UI", sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; color: var(--ink); background: #d7d7da; font: 20px/1.35 var(--font); }
+    h1, h2, h3, p, ul { margin: 0; }
+    button { font: inherit; }
+    code { font: .89em/1.35 Consolas, monospace; overflow-wrap: anywhere; }
+    a { color: inherit; text-underline-offset: .17em; }
+    :focus-visible { outline: 3px solid #0064a9; outline-offset: 4px; }
+
+    .deck {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 14px 16px;
+    }
+    .frame { width: calc(1280px * var(--scale, 1)); height: calc(720px * var(--scale, 1)); }
+    .stage { width: 1280px; height: 720px; transform: scale(var(--scale, 1)); transform-origin: top left; }
+    .slide {
+      width: 1280px;
+      height: 720px;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 23px;
+      padding: 43px 54px 27px;
+      background: var(--mist);
+    }
+    .dark { background: var(--graphite); color: var(--paper); }
+    .eyebrow { color: var(--muted); font-size: 15px; font-weight: 700; margin-bottom: 10px; }
+    .dark .eyebrow, .dark .lead, .dark .footer { color: #e4e4e7; }
+    h1, h2 { font-size: 51px; line-height: 1.07; letter-spacing: -.042em; }
+    .lead { color: var(--muted); font-size: 21px; margin-top: 11px; }
+    .body { display: grid; align-content: center; gap: 16px; }
+    .grid { display: grid; gap: 16px; }
+    .two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .card { min-width: 0; padding: 25px 27px; border-radius: 30px; background: var(--paper); color: var(--ink); }
+    .card.accent { background: linear-gradient(120deg, var(--yellow), var(--lemon)); }
+    .card h3 { font-size: 29px; line-height: 1.12; letter-spacing: -.031em; }
+    .card > p { margin-top: 12px; color: var(--muted); }
+    .card.accent > p { color: #3e3512; }
+    .badge {
+      display: inline-block;
+      width: fit-content;
+      padding: 5px 11px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+      background: #e8e8ec;
+      color: var(--ink);
+      font-size: 14px;
+      line-height: 1.2;
+      font-weight: 700;
+    }
+    .accent .badge { background: #fff7c0; }
+    .tasks { padding-left: 1.05em; margin-top: 14px; }
+    .tasks li + li { margin-top: 9px; }
+    .note {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      padding: 14px 19px;
+      border-radius: 18px;
+      background: #e2e2e5;
+      font-size: 18px;
+    }
+    .note strong { flex: 0 0 auto; }
+    .dark .note { background: #494949; }
+    .dark .note strong { color: var(--lemon); }
+    .footer {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .brand { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
+    .number { font-weight: 800; }
+    .dark .number { color: var(--yellow); }
+    .source { text-align: right; }
+
+    .timeline { display: grid; gap: 0; padding: 8px 27px; }
+    .checkpoint {
+      display: grid;
+      grid-template-columns: 134px 235px 1fr;
+      gap: 17px;
+      align-items: baseline;
+      padding: 15px 0;
+      font-size: 19px;
+    }
+    .checkpoint + .checkpoint { border-top: 1px solid var(--line); }
+    .checkpoint time { font-weight: 800; font-size: 22px; white-space: nowrap; }
+    .checkpoint p { color: var(--muted); }
+    .tests .card { padding-block: 20px; }
+    .tests .card h3 { font-size: 25px; }
+    .tests .card > p { margin-top: 9px; font-size: 18px; }
+    .tests .badge { margin-bottom: 10px; }
+    .demo { padding: 17px 24px; }
+    .demo h3 { font-size: 23px; }
+    .demo p { margin-top: 6px; font-size: 18px; }
+
+    .controls { display: flex; align-items: center; justify-content: center; gap: 8px; z-index: 1; }
+    .controls button {
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 38px;
+      padding: 0;
+      border: 0;
+      border-radius: 13px;
+      background: var(--paper);
+      color: var(--ink);
+      cursor: pointer;
+      font-weight: 700;
+    }
+    .controls button:hover:not(:disabled) { background: var(--yellow); }
+    .controls button:disabled { opacity: .43; cursor: default; }
+    .counter { min-width: 52px; text-align: center; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    :fullscreen .deck { background: #191919; }
+    :fullscreen .counter { color: white; }
+
+    @media (max-width: 650px) and (orientation: portrait) {
+      body { font-size: 17px; }
+      .deck { justify-content: flex-start; padding: 0 0 13px; }
+      .frame, .stage { width: 100%; height: auto; transform: none; }
+      .slide { width: auto; height: auto; min-height: calc(100dvh - 60px); padding: 26px 19px 18px; gap: 20px; }
+      h1, h2 { font-size: clamp(29px, 8vw, 39px); }
+      .eyebrow { font-size: 13px; }
+      .lead { font-size: 17px; }
+      .two, .three { grid-template-columns: 1fr; }
+      .grid, .body { gap: 11px; }
+      .card { border-radius: 21px; padding: 19px 20px; }
+      .card h3 { font-size: 24px; }
+      .note { display: block; padding: 13px 15px; font-size: 16px; }
+      .note strong { display: block; margin-bottom: 4px; }
+      .footer { font-size: 12px; flex-wrap: wrap; }
+      .source { text-align: left; }
+      .timeline { padding-block: 3px; }
+      .checkpoint { grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 16px; }
+      .checkpoint time { font-size: 17px; }
+      .checkpoint p { grid-column: 1 / -1; }
+      .controls { position: sticky; bottom: 8px; padding: 5px 8px; border-radius: 16px; background: #d7d7da; }
+      :fullscreen .controls { background: #191919; }
+    }
+
+    @page { size: 1280px 720px; margin: 0; }
+    @media print {
+      body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .deck, .frame, .stage { display: block; height: auto; width: auto; padding: 0; transform: none; }
+      .slide, .slide[hidden] { display: grid !important; break-after: page; }
+      .slide:last-child { break-after: auto; }
+      .controls { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="deck" aria-label="Презентация спринта 1">
+    <div class="frame">
+      <div class="stage">
+        <section class="slide dark" id="slide-1" aria-labelledby="title-1">
+          <header>
+            <p class="eyebrow">Спринт 1 · 3–16 декабря 2026</p>
+            <h1 id="title-1">Аутентификация и авторизация</h1>
+            <p class="lead">На стенде сотрудник входит через Keycloak и работает со своим чатом.</p>
+          </header>
+          <div class="body">
+            <div class="grid three">
+              <article class="card">
+                <span class="badge">Бэк 1</span>
+                <h3>Keycloak и Spring</h3>
+                <ul class="tasks">
+                  <li>Настроить тестовый realm, учётки и роли.</li>
+                  <li>В Spring Security проверять подпись, издателя, аудиторию и срок действия JWT.</li>
+                </ul>
+              </article>
+              <article class="card">
+                <span class="badge">Фронт 1</span>
+                <h3>Вход в приложение</h3>
+                <ul class="tasks">
+                  <li>Подключить вход и выход через OIDC + PKCE.</li>
+                  <li>Закрыть маршрут чата для гостя и передавать токен в API.</li>
+                </ul>
+              </article>
+              <article class="card accent">
+                <span class="badge">Бэк 1</span>
+                <h3>Права в API</h3>
+                <ul class="tasks">
+                  <li>Проверять роль для закрытых операций и владельца чата.</li>
+                  <li>Проверить <code>401</code> без токена, <code>403</code> при запрете по роли и <code>404</code> на чужой чат.</li>
+                </ul>
+              </article>
+            </div>
+            <p class="note"><strong>Стык с Фронтом 2</strong><span>Фронт 1 передаёт готовый защищённый маршрут, Бэк 1 согласует с Фронтом 2 формат отправки сообщения.</span></p>
+          </div>
+          <footer class="footer"><span class="brand"><span class="number">01</span><strong>Text-to-SQL</strong></span><a class="source" href="../../docs/architecture/access-control.md">Разграничение доступа</a></footer>
+        </section>
+
+        <section class="slide" id="slide-2" aria-labelledby="title-2" hidden>
+          <header>
+            <h2 id="title-2">Инфраструктура и CI/CD</h2>
+            <p class="lead">Бэк 2 / ML отвечает за воспроизводимый запуск и автоматические проверки.</p>
+          </header>
+          <div class="body">
+            <div class="grid two">
+              <article class="card accent">
+                <span class="badge">Бэк 2 / ML</span>
+                <h3>Dev-окружение</h3>
+                <ul class="tasks">
+                  <li>Подготовить Docker Compose для фронта, Spring, Keycloak и ClickHouse.</li>
+                  <li>Описать локальные настройки и одну команду запуска в README.</li>
+                  <li>Проверить запуск с чистого клона репозитория.</li>
+                </ul>
+              </article>
+              <article class="card">
+                <span class="badge">Бэк 2 / ML</span>
+                <h3>Проверки и выкладка</h3>
+                <ul class="tasks">
+                  <li>На PR в <code>develop</code> запускать сборки фронта и бэка и доступные тесты.</li>
+                  <li>Подготовить workflow для выкладки на dev-стенд. При наличии стенда сделать тестовый деплой.</li>
+                </ul>
+              </article>
+            </div>
+          </div>
+          <footer class="footer"><span class="brand"><span class="number">02</span><strong>Text-to-SQL</strong></span><a class="source" href="../../docs/architecture/deployment.md">Развёртывание и CI/CD</a></footer>
+        </section>
+
+        <section class="slide" id="slide-3" aria-labelledby="title-3" hidden>
+          <header>
+            <h2 id="title-3">База ClickHouse и первая витрина</h2>
+            <p class="lead">Бэк 2 / ML готовит одну HR-витрину на синтетических данных.</p>
+          </header>
+          <div class="body">
+            <div class="grid two">
+              <article class="card accent">
+                <span class="badge">Бэк 2 / ML</span>
+                <h3>База и тестовые данные</h3>
+                <ul class="tasks">
+                  <li>Поднять ClickHouse в локальном Compose.</li>
+                  <li>Создать базу <code>hr</code> и загрузить тестовые записи для нескольких подразделений.</li>
+                  <li>Добавить SQL-скрипты создания и загрузки в репозиторий.</li>
+                </ul>
+              </article>
+              <article class="card">
+                <span class="badge">Бэк 2 / ML</span>
+                <h3>Витрина сотрудников</h3>
+                <ul class="tasks">
+                  <li>Собрать <code>hr.dim_employee</code> с идентификатором сотрудника, кодом подразделения и датой найма.</li>
+                  <li>Зафиксировать имена и типы колонок для последующего подключения через Trino.</li>
+                </ul>
+              </article>
+            </div>
+            <p class="note"><strong>Приёмка</strong><span>После запуска и загрузки контрольный <code>SELECT</code> возвращает ожидаемое число сотрудников по подразделениям.</span></p>
+          </div>
+          <footer class="footer"><span class="brand"><span class="number">03</span><strong>Text-to-SQL</strong></span><a class="source" href="../../docs/architecture/data-platform.md#модель-витрин">Модель HR-витрины</a></footer>
+        </section>
+
+        <section class="slide" id="slide-4" aria-labelledby="title-4" hidden>
+          <header>
+            <h2 id="title-4">Базовое окно сообщения</h2>
+            <p class="lead">Фронт 2 собирает один экран чата на защищённом маршруте.</p>
+          </header>
+          <div class="body">
+            <div class="grid two">
+              <article class="card accent">
+                <span class="badge">Фронт 2</span>
+                <h3>Что видит сотрудник</h3>
+                <ul class="tasks">
+                  <li>Поле ввода, кнопку «Отправить» и область сообщений.</li>
+                  <li>Своё сообщение в чате после отправки.</li>
+                  <li>Состояние отправки и сообщение об ошибке.</li>
+                </ul>
+              </article>
+              <article class="card">
+                <span class="badge">Фронт 2 + Бэк 1</span>
+                <h3>Что подключаем</h3>
+                <ul class="tasks">
+                  <li>Согласовать формат запроса и ответа для отправки.</li>
+                  <li>Собрать окно на заглушке. Подключить защищённую ручку, когда она готова.</li>
+                </ul>
+              </article>
+            </div>
+          </div>
+          <footer class="footer"><span class="brand"><span class="number">04</span><strong>Text-to-SQL</strong></span><a class="source" href="../../docs/api/README.md">API диалога</a></footer>
+        </section>
+
+        <section class="slide" id="slide-5" aria-labelledby="title-5" hidden>
+          <header>
+            <h2 id="title-5">Контрольные точки спринта</h2>
+          </header>
+          <div class="body">
+            <div class="card timeline">
+              <div class="checkpoint">
+                <time datetime="2026-12-04">4 декабря</time><strong>Согласуем интеграцию</strong><p>Бэк 1 и фронты фиксируют роли, маршрут и формат сообщения. Бэк 2 / ML задаёт команды сборки и схему витрины.</p>
+              </div>
+              <div class="checkpoint">
+                <time datetime="2026-12-09">9 декабря</time><strong>Проверяем по отдельности</strong><p>Бэк 1 и Фронт 1 показывают вход. Бэк 2 / ML запускает сборки в CI. Фронт 2 показывает отправку на заглушке.</p>
+              </div>
+              <div class="checkpoint">
+                <time datetime="2026-12-14">14 декабря</time><strong>Соединяем компоненты</strong><p>Фронты подключают окно к защищённому маршруту. Бэк 2 / ML проверяет запуск с чистого клона и загрузку витрины.</p>
+              </div>
+              <div class="checkpoint">
+                <time datetime="2026-12-16">16 декабря</time><strong>Принимаем спринт</strong><p>Команда проверяет вход, права и отправку сообщения. Бэк 2 / ML показывает прогон CI и запрос к витрине.</p>
+              </div>
+            </div>
+          </div>
+          <footer class="footer"><span class="brand"><span class="number">05</span><strong>Text-to-SQL</strong></span></footer>
+        </section>
+
+        <section class="slide dark" id="slide-6" aria-labelledby="title-6" hidden>
+          <header>
+            <h2 id="title-6">Что показываем 16 декабря</h2>
+          </header>
+          <div class="body">
+            <article class="card accent demo">
+              <h3>Сотрудник входит, открывает чат и отправляет сообщение</h3>
+              <p>Показываем рабочее окно и серверную проверку доступа к чату.</p>
+            </article>
+            <div class="grid three tests" aria-label="Критерии готовности по направлениям">
+              <article class="card"><span class="badge">Бэк 1 + Фронт 1</span><h3>Доступ проверен</h3><p>Свой чат открывается. Запрос к чужому чату получает <code>404</code>.</p></article>
+              <article class="card"><span class="badge">Бэк 2 / ML</span><h3>Стенд и витрина</h3><p>CI проходит. Стенд запускается по инструкции. Витрина отвечает на контрольный SQL.</p></article>
+              <article class="card"><span class="badge">Фронт 2</span><h3>Сообщение видно</h3><p>Можно набрать и отправить текст. При сбое окно показывает ошибку.</p></article>
+            </div>
+          </div>
+          <footer class="footer"><span class="brand"><span class="number">06</span><strong>Text-to-SQL</strong></span></footer>
+        </section>
+      </div>
+    </div>
+    <nav class="controls" aria-label="Управление слайдами">
+      <button id="previous" type="button" title="Предыдущий слайд (←)" aria-label="Предыдущий слайд">←</button>
+      <span class="counter" id="counter" aria-live="polite">1 / 6</span>
+      <button id="next" type="button" title="Следующий слайд (→)" aria-label="Следующий слайд">→</button>
+      <button id="fullscreen" type="button" title="Полноэкранный режим (F)" aria-label="Полноэкранный режим" aria-pressed="false">⛶</button>
+    </nav>
+  </main>
+  <script>
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    const previous = document.querySelector('#previous');
+    const next = document.querySelector('#next');
+    const fullscreen = document.querySelector('#fullscreen');
+    const counter = document.querySelector('#counter');
+    const narrow = matchMedia('(max-width: 650px) and (orientation: portrait)');
+    let active = 0;
+
+    function fit() {
+      const scale = Math.min((innerWidth - 32) / 1280, (innerHeight - 78) / 720, 1.5);
+      document.documentElement.style.setProperty('--scale', Math.max(scale, 0.1));
+    }
+
+    function show(index, updateHash = true) {
+      active = Math.max(0, Math.min(slides.length - 1, index));
+      slides.forEach((slide, position) => { slide.hidden = position !== active; });
+      previous.disabled = active === 0;
+      next.disabled = active === slides.length - 1;
+      counter.textContent = `${active + 1} / ${slides.length}`;
+      if (updateHash) history.replaceState(null, '', `#${slides[active].id}`);
+      if (narrow.matches) window.scrollTo(0, 0);
+    }
+
+    function fromHash() {
+      const index = slides.findIndex(slide => `#${slide.id}` === location.hash);
+      show(index, false);
+    }
+
+    async function toggleFullscreen() {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      } catch {
+        fullscreen.title = 'Полноэкранный режим недоступен. Используйте F11.';
+      }
+    }
+
+    previous.addEventListener('click', () => show(active - 1));
+    next.addEventListener('click', () => show(active + 1));
+    fullscreen.addEventListener('click', toggleFullscreen);
+    document.addEventListener('fullscreenchange', () => {
+      fullscreen.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));
+      fit();
+    });
+    document.addEventListener('keydown', event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.target.isContentEditable) return;
+      if (event.key === ' ' && event.target.closest('button, a')) return;
+      const pages = { ArrowRight: active + 1, PageDown: active + 1, ' ': active + 1,
+        ArrowLeft: active - 1, PageUp: active - 1, Home: 0, End: slides.length - 1 };
+      if (Object.hasOwn(pages, event.key)) {
+        event.preventDefault();
+        show(pages[event.key]);
+      } else if (event.code === 'KeyF' && document.fullscreenEnabled) {
+        toggleFullscreen();
+      }
+    });
+    if (!document.fullscreenEnabled) fullscreen.hidden = true;
+    addEventListener('resize', fit);
+    addEventListener('hashchange', fromHash);
+    fit();
+    fromHash();
+  </script>
+</body>
+</html>
