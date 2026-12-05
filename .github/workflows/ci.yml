@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: Контракты API
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Линтер OpenAPI
+        run: npx --yes @redocly/cli@2.82.0 lint --config docs/api/redocly.yaml
+
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Сборка и тесты (Testcontainers, Spring Modulith)
+        run: ./gradlew build
+      - name: Отчёт о тестах
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-test-report
+          path: backend/build/reports/tests/test
+          retention-days: 7
+
+  ai-service:
+    name: AI-сервис
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-service
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          working-directory: ai-service
+      - name: Зависимости
+        run: uv sync --locked
+      - name: Линтер и форматирование
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Тесты
+        run: uv run pytest
+      - name: Модели соответствуют контракту
+        run: |
+          uv run datamodel-codegen
+          git diff --exit-code -- src/text2sql_ai/contract/models.py
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Сборка
+        run: npm run build
