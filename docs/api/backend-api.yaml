@@ -332,6 +332,7 @@ paths:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema:
                 type: string
+                format: binary
                 contentMediaType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -1094,7 +1095,7 @@ components:
       required: [type, question, options, allowFreeText]
       properties:
         type: { type: string, const: clarification }
-        question: { type: string, examples: [Учитывать дату выхода на работу или дату предложения о работе?] }
+        question: { type: string, examples: ['Учитывать дату выхода на работу или дату предложения о работе?'] }
         options:
           type: array
           minItems: 2
@@ -1105,7 +1106,9 @@ components:
             properties:
               id: { type: string }
               label: { type: string }
-        allowFreeText: { type: boolean, const: true }
+        allowFreeText:
+          type: boolean
+          description: Можно ли ввести собственный ответ (до 500 символов); в MVP всегда true
         round:
           type: integer
           minimum: 1
