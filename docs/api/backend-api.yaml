@@ -1,0 +1,1403 @@
+openapi: 3.1.0
+info:
+  title: Text-to-SQL Backend API
+  version: 0.1.0
+  summary: Публичный API backend для Web-приложения
+  description: |
+    Контракт Web-приложение ↔ Backend. Черновик вехи М3; после ревью фиксируется как версия 1.0.0.
+
+    Общие правила:
+    - Все операции, кроме отмеченных, требуют токен Keycloak (`Authorization: Bearer`, `aud = text2sql-api`).
+    - Порядок проверок: аутентификация → блокировка → владелец ресурса → ограничение частоты → валидация → постановка в обработку.
+    - Чужой диалог, запуск или результат возвращает `404`, а не `403`, чтобы не раскрывать существование ресурса.
+    - Операции, создающие запуск, требуют заголовок `Idempotency-Key`; повтор с тем же ключом возвращает существующий запуск.
+    - Ошибки возвращаются в формате Problem Details (RFC 9457) с машинным кодом `code`.
+    - Имена полей — camelCase; даты и время — ISO 8601 в UTC.
+    - Операции с `x-scope: extended` относятся к расширенному MVP.
+servers:
+  - url: http://127.0.0.1:8000/api/v1
+    description: Локальная разработка
+  - url: /api/v1
+    description: Стенд за nginx
+security:
+  - bearerAuth: []
+tags:
+  - name: me
+    description: Текущий пользователь
+  - name: chats
+    description: Диалоги и сообщения
+  - name: runs
+    description: Обработка вопроса, события и результат
+  - name: catalog
+    description: Каталог доступных данных (расширенный MVP)
+  - name: access-requests
+    description: Заявки на временный доступ (расширенный MVP)
+  - name: admin
+    description: Администрирование
+
+paths:
+  /me:
+    get:
+      tags: [me]
+      operationId: getCurrentUser
+      summary: Профиль текущего пользователя
+      responses:
+        '200':
+          description: Профиль и роли из токена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentUser' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /chats:
+    get:
+      tags: [chats]
+      operationId: listChats
+      summary: Список своих диалогов
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница диалогов, от новых к старым
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [chats]
+      operationId: createChat
+      summary: Создать диалог
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateChatRequest' }
+      responses:
+        '201':
+          description: Диалог создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Chat' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /chats/{chatId}:
+    parameters:
+      - $ref: '#/components/parameters/ChatId'
+    get:
+      tags: [chats]
+      operationId: getChat
+      summary: Диалог
+      responses:
+        '200':
+          description: Диалог
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Chat' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [chats]
+      operationId: deleteChat
+      summary: Удалить свой диалог
+      description: Удаляет диалог, его сообщения и сведения о запусках. Активный запуск предварительно отменяется. Журнал аудита не изменяется.
+      responses:
+        '204': { description: Диалог удалён }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /chats/{chatId}/messages:
+    parameters:
+      - $ref: '#/components/parameters/ChatId'
+    get:
+      tags: [chats]
+      operationId: listMessages
+      summary: История диалога
+      description: Сообщения от старых к новым. Строки результатов в истории не возвращаются, только блок `table_ref`.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница сообщений
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessagePage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [chats]
+      operationId: askQuestion
+      summary: Задать вопрос
+      description: |
+        Создаёт сообщение и запуск обработки и сразу возвращает `202`. Ход обработки передаётся событиями `GET /runs/{runId}/events`.
+        В одном диалоге одновременно может быть только один незавершённый запуск.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AskQuestionRequest' }
+            example:
+              question: Сколько сотрудников приняли на работу за последние три месяца?
+      responses:
+        '202':
+          description: Запуск принят; при повторе с тем же ключом возвращается существующий запуск
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /runs/{runId}:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [runs]
+      operationId: getRun
+      summary: Состояние запуска
+      description: Текущее состояние без строк результата. Используется при открытии диалога и как запасной вариант при недоступности SSE.
+      responses:
+        '200':
+          description: Запуск
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Run' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /runs/{runId}/events:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [runs]
+      operationId: streamRunEvents
+      summary: Поток событий запуска (SSE)
+      description: |
+        Поток Server-Sent Events. Каждое событие имеет поле `id` — порядковый номер в журнале `run_event`.
+        При переподключении клиент передаёт `Last-Event-ID`, и backend повторяет пропущенные события.
+        После события `end` поток закрывается. Браузерный `EventSource` не передаёт заголовок Authorization,
+        поэтому используется клиент на основе fetch.
+
+        Формат на проводе:
+        ```
+        id: 3
+        event: stage
+        data: {"stage":"generate","status":"started","at":"2026-12-05T10:15:02Z"}
+
+        id: 9
+        event: end
+        data: {"status":"SUCCEEDED"}
+        ```
+        Схемы полей `data` перечислены в `x-sse-events` и в компоненте `RunEvent`.
+      parameters:
+        - $ref: '#/components/parameters/LastEventId'
+      x-sse-events:
+        stage: '#/components/schemas/StageEventData'
+        interpretation: '#/components/schemas/Interpretation'
+        clarification: '#/components/schemas/ClarificationBlock'
+        result: '#/components/schemas/ResultEventData'
+        refusal: '#/components/schemas/RefusalBlock'
+        error: '#/components/schemas/Problem'
+        end: '#/components/schemas/EndEventData'
+      responses:
+        '200':
+          description: Поток событий. Схема описывает одно событие; на проводе каждое событие передаётся в формате text/event-stream.
+          content:
+            text/event-stream:
+              schema: { $ref: '#/components/schemas/RunEvent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /runs/{runId}/clarification:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [runs]
+      operationId: answerClarification
+      summary: Ответить на уточняющий вопрос
+      description: Передаётся либо выбранный вариант, либо собственный ответ. Запуск продолжается, события приходят в тот же поток.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClarificationAnswer' }
+      responses:
+        '202':
+          description: Ответ принят, обработка продолжается
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /runs/{runId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [runs]
+      operationId: cancelRun
+      summary: Отменить обработку
+      description: Отмена асинхронна; переход в `CANCELLED` приходит событием `end`. Для завершённого запуска возвращается `409`.
+      responses:
+        '202':
+          description: Отмена запрошена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Run' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /runs/{runId}/rerun:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [runs]
+      operationId: rerunQuery
+      summary: Выполнить сохранённый SQL повторно
+      description: Создаёт новый запуск, который выполняет SQL исходного запуска с текущими правами сотрудника без обращения к языковой модели.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Новый запуск принят
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /runs/{runId}/result:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [runs]
+      operationId: getRunResult
+      summary: Строки результата
+      description: |
+        Возвращает строки из кэша backend (15 минут). Если кэш истёк, ревизия прав изменилась или backend перезапускался,
+        возвращается `409` с кодом `RESULT_EXPIRED`; клиент вызывает `POST /runs/{runId}/rerun`.
+      parameters:
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 999, default: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+      responses:
+        '200':
+          description: Страница строк
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResultPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /runs/{runId}/export.xlsx:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [runs]
+      operationId: exportRunResult
+      summary: Выгрузка в Excel
+      description: Выполняет SQL запуска повторно с текущими правами (до 100 000 строк) и передаёт файл потоком. Значения записываются как типизированные ячейки, формулы не создаются.
+      responses:
+        '200':
+          description: Файл Excel
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                contentMediaType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /catalog/tables:
+    get:
+      tags: [catalog]
+      operationId: listCatalogTables
+      summary: Доступные таблицы
+      x-scope: extended
+      parameters:
+        - name: q
+          in: query
+          description: Поиск по имени и описанию
+          schema: { type: string, maxLength: 200 }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Таблицы из области доступа сотрудника
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TablePage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /catalog/tables/{tableId}:
+    parameters:
+      - $ref: '#/components/parameters/TableId'
+    get:
+      tags: [catalog]
+      operationId: getCatalogTable
+      summary: Карточка таблицы
+      x-scope: extended
+      responses:
+        '200':
+          description: Таблица с колонками
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TableDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /access-requests:
+    get:
+      tags: [access-requests]
+      operationId: listAccessRequests
+      summary: Заявки на доступ
+      x-scope: extended
+      parameters:
+        - name: role
+          in: query
+          description: '`requester` — свои заявки; `reviewer` — заявки к доменам, где пользователь владелец данных'
+          schema: { type: string, enum: [requester, reviewer], default: requester }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/AccessRequestStatus' }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница заявок
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessRequestPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [access-requests]
+      operationId: createAccessRequest
+      summary: Подать заявку на доступ
+      x-scope: extended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateAccessRequest' }
+      responses:
+        '201':
+          description: Заявка зарегистрирована
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /access-requests/{requestId}/approve:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      tags: [access-requests]
+      operationId: approveAccessRequest
+      summary: Согласовать заявку
+      description: Доступно только владельцу данных домена таблицы. Создаёт временное разрешение.
+      x-scope: extended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApproveAccessRequest' }
+      responses:
+        '200':
+          description: Заявка согласована
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /access-requests/{requestId}/reject:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      tags: [access-requests]
+      operationId: rejectAccessRequest
+      summary: Отклонить заявку
+      x-scope: extended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RejectAccessRequest' }
+      responses:
+        '200':
+          description: Заявка отклонена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /admin/users/{login}/block:
+    parameters:
+      - $ref: '#/components/parameters/Login'
+    post:
+      tags: [admin]
+      operationId: blockUser
+      summary: Экстренная блокировка сотрудника
+      description: Роль `security_admin`. Backend немедленно отклоняет запросы сотрудника и отменяет его активные запуски; OPA получает блокировку не позднее чем через 30 секунд.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BlockUserRequest' }
+      responses:
+        '204': { description: Сотрудник заблокирован }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [admin]
+      operationId: unblockUser
+      summary: Снять блокировку
+      description: Роль `security_admin`.
+      responses:
+        '204': { description: Блокировка снята }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/audit:
+    get:
+      tags: [admin]
+      operationId: listAuditEvents
+      summary: Журнал аудита
+      description: Роль `security_admin`. Записи не содержат строк результатов и токенов.
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: actor
+          in: query
+          description: Логин сотрудника
+          schema: { type: string, maxLength: 64 }
+        - name: eventType
+          in: query
+          schema: { $ref: '#/components/schemas/AuditEventType' }
+        - name: outcome
+          in: query
+          schema: { type: string, enum: [success, denied, failed] }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница событий, от новых к старым
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditEventPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/tables/{tableId}:
+    parameters:
+      - $ref: '#/components/parameters/TableId'
+    patch:
+      tags: [admin]
+      operationId: updateTableMetadata
+      summary: Изменить описание таблицы
+      description: Роль `data_steward` для домена таблицы. Изменение увеличивает ревизию прав, если меняется признак `hidden`.
+      x-scope: extended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TableMetadataPatch' }
+      responses:
+        '200':
+          description: Таблица
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TableDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /admin/columns/{columnId}:
+    parameters:
+      - $ref: '#/components/parameters/ColumnId'
+    patch:
+      tags: [admin]
+      operationId: updateColumnMetadata
+      summary: Изменить описание и уровень конфиденциальности колонки
+      description: Роль `data_steward` для домена таблицы. Изменение уровня конфиденциальности увеличивает ревизию прав.
+      x-scope: extended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ColumnMetadataPatch' }
+      responses:
+        '200':
+          description: Колонка
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogColumn' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /admin/policies:
+    get:
+      tags: [admin]
+      operationId: listPolicies
+      summary: Политики доступа
+      description: Роль `security_admin`.
+      x-scope: extended
+      responses:
+        '200':
+          description: Все политики
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Policy' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [admin]
+      operationId: createPolicy
+      summary: Создать политику
+      description: Роль `security_admin`. Увеличивает ревизию прав.
+      x-scope: extended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PolicyInput' }
+      responses:
+        '201':
+          description: Политика создана
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Policy' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /admin/policies/{policyId}:
+    parameters:
+      - $ref: '#/components/parameters/PolicyId'
+    put:
+      tags: [admin]
+      operationId: updatePolicy
+      summary: Изменить политику
+      description: Роль `security_admin`. Передаётся ожидаемая версия; при несовпадении возвращается `409`.
+      x-scope: extended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/PolicyInput'
+                - type: object
+                  required: [version]
+                  properties:
+                    version: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Политика изменена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Policy' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+    delete:
+      tags: [admin]
+      operationId: deactivatePolicy
+      summary: Отключить политику
+      description: Роль `security_admin`. Политика не удаляется, а помечается неактивной; увеличивает ревизию прав.
+      x-scope: extended
+      responses:
+        '204': { description: Политика отключена }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Токен доступа Keycloak, аудитория `text2sql-api`, срок действия 5 минут.
+
+  parameters:
+    ChatId:
+      name: chatId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    RunId:
+      name: runId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TableId:
+      name: tableId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    ColumnId:
+      name: columnId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    RequestId:
+      name: requestId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    PolicyId:
+      name: policyId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    Login:
+      name: login
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[a-z0-9._-]{1,64}$' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: UUID, сгенерированный клиентом для этой операции. Повтор с тем же ключом и тем же телом возвращает существующий запуск; с другим телом — `422` с кодом `IDEMPOTENCY_KEY_REUSED`.
+      schema: { type: string, format: uuid }
+    LastEventId:
+      name: Last-Event-ID
+      in: header
+      required: false
+      description: Номер последнего полученного события.
+      schema: { type: string, pattern: '^[0-9]{1,9}$' }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    Cursor:
+      name: cursor
+      in: query
+      description: Значение `nextCursor` из предыдущей страницы
+      schema: { type: string, maxLength: 512 }
+
+  headers:
+    RetryAfter:
+      description: Через сколько секунд можно повторить запрос
+      schema: { type: integer, minimum: 1 }
+
+  responses:
+    Unauthorized:
+      description: Токен отсутствует, недействителен или истёк
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Сотрудник заблокирован (`USER_BLOCKED`) или у него нет нужной роли (`FORBIDDEN`)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: Ресурс не существует или принадлежит другому пользователю
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: Операция невозможна в текущем состоянии ресурса
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: /errors/result-expired
+            title: Результат больше не хранится
+            status: 409
+            code: RESULT_EXPIRED
+            detail: Срок хранения результата истёк. Выполните запрос повторно.
+            runId: 5f0c2a1e-9d3b-4c1a-8e7f-2b6d9a0c4e11
+    UnprocessableEntity:
+      description: Ошибка валидации
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooManyRequests:
+      description: Превышен лимит частоты или переполнена очередь
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ServiceUnavailable:
+      description: Временно недоступен Trino или языковая модель
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Problem:
+      type: object
+      description: Ошибка в формате RFC 9457
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, examples: [/errors/access-denied] }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        runId: { type: string, format: uuid }
+        canRequestAccess:
+          type: boolean
+          description: Можно ли подать заявку на доступ к недоступным данным
+        errors:
+          type: array
+          description: Ошибки валидации отдельных полей
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: { type: string }
+              message: { type: string }
+
+    ErrorCode:
+      type: string
+      enum:
+        - UNAUTHENTICATED
+        - USER_BLOCKED
+        - FORBIDDEN
+        - NOT_FOUND
+        - VALIDATION_FAILED
+        - IDEMPOTENCY_KEY_REUSED
+        - RUN_IN_PROGRESS
+        - RUN_NOT_AWAITING_CLARIFICATION
+        - RUN_ALREADY_FINISHED
+        - RESULT_EXPIRED
+        - RATE_LIMITED
+        - QUEUE_FULL
+        - ACCESS_DENIED
+        - POLICY_VIOLATION
+        - NO_DATA
+        - SQL_GENERATION_FAILED
+        - EXECUTION_TIMEOUT
+        - LLM_UNAVAILABLE
+        - QUERY_ENGINE_UNAVAILABLE
+        - INTERRUPTED
+        - VERSION_CONFLICT
+        - INTERNAL_ERROR
+
+    Role:
+      type: string
+      enum: [employee, data_steward, security_admin]
+
+    CurrentUser:
+      type: object
+      required: [login, fullName, roles]
+      properties:
+        login: { type: string }
+        fullName: { type: string }
+        department: { type: string, examples: [IT] }
+        position: { type: string, examples: [head] }
+        grade: { type: integer }
+        roles:
+          type: array
+          items: { $ref: '#/components/schemas/Role' }
+
+    CreateChatRequest:
+      type: object
+      properties:
+        title: { type: string, maxLength: 120 }
+
+    Chat:
+      type: object
+      required: [id, title, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        activeRunId:
+          type: [string, 'null']
+          format: uuid
+          description: Незавершённый запуск в диалоге, если есть
+
+    ChatPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Chat' }
+        nextCursor: { type: [string, 'null'] }
+
+    AskQuestionRequest:
+      type: object
+      required: [question]
+      properties:
+        question: { type: string, minLength: 1, maxLength: 2000 }
+
+    RunAccepted:
+      type: object
+      required: [runId, messageId, status, eventsUrl]
+      properties:
+        runId: { type: string, format: uuid }
+        messageId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/RunStatus' }
+        eventsUrl: { type: string, examples: [/api/v1/runs/5f0c2a1e-9d3b-4c1a-8e7f-2b6d9a0c4e11/events] }
+
+    RunStatus:
+      type: string
+      enum:
+        - RECEIVED
+        - ANALYZING
+        - AWAITING_CLARIFICATION
+        - GENERATING
+        - VALIDATING
+        - EXECUTING
+        - VERIFYING
+        - SUCCEEDED
+        - REFUSED
+        - FAILED
+        - CANCELLED
+        - EXPIRED
+
+    Run:
+      type: object
+      required: [id, chatId, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        chatId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/RunStatus' }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
+        interpretation: { $ref: '#/components/schemas/Interpretation' }
+        clarification: { $ref: '#/components/schemas/ClarificationBlock' }
+        explanation: { type: string }
+        sql: { type: string }
+        usedTables:
+          type: array
+          items: { type: string, examples: [dwh.hr.dim_employee] }
+        result: { $ref: '#/components/schemas/ResultSummary' }
+        error: { $ref: '#/components/schemas/Problem' }
+
+    Interpretation:
+      type: object
+      description: Как сервис понял вопрос; отображается в виде изменяемых параметров
+      required: [metrics, dimensions, filters]
+      properties:
+        metrics:
+          type: array
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string, examples: [число сотрудников] }
+              expression: { type: string, examples: ['count(DISTINCT employee_id)'] }
+        dimensions:
+          type: array
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string }
+              column: { type: string }
+        filters:
+          type: array
+          items:
+            type: object
+            required: [column, op, value]
+            properties:
+              column: { type: string, examples: [hr.dim_employee.status] }
+              op: { type: string, enum: ['=', '!=', '>', '>=', '<', '<=', in, between, like] }
+              value: { description: Значение или массив значений }
+        period:
+          type: [object, 'null']
+          properties:
+            column: { type: string, examples: [hr.dim_employee.hire_date] }
+            from: { type: string, format: date }
+            to: { type: string, format: date }
+
+    ClarificationAnswer:
+      type: object
+      description: Либо `optionId`, либо `text`
+      oneOf:
+        - required: [optionId]
+        - required: [text]
+      properties:
+        optionId: { type: string, maxLength: 64 }
+        text: { type: string, minLength: 1, maxLength: 500 }
+
+    ResultSummary:
+      type: object
+      required: [columns, totalRows, truncated, checks]
+      properties:
+        columns:
+          type: array
+          items: { $ref: '#/components/schemas/ResultColumn' }
+        totalRows: { type: integer, minimum: 0 }
+        truncated:
+          type: boolean
+          description: Достигнуто ограничение в 1 000 строк
+        checks:
+          type: array
+          items: { $ref: '#/components/schemas/ResultCheck' }
+        singleValue:
+          description: Значение, если результат состоит из одной ячейки; показывается текстом без таблицы
+          type: [string, number, boolean, 'null']
+
+    ResultColumn:
+      type: object
+      required: [name, type, masked]
+      properties:
+        name: { type: string }
+        type: { type: string, description: Тип Trino, examples: [varchar, bigint, 'decimal(12,2)', date] }
+        masked:
+          type: boolean
+          description: Колонка скрыта политикой доступа и содержит только NULL
+
+    ResultCheck:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum: [EMPTY_RESULT, ROW_LIMIT_REACHED, POSSIBLE_DUPLICATION, EMPTY_COLUMN, PERIOD_MISMATCH]
+        message: { type: string }
+        column: { type: string }
+
+    ResultPage:
+      type: object
+      required: [columns, rows, offset, limit, totalRows, truncated]
+      description: |
+        Строки результата. Целые и дробные с плавающей точкой — числа JSON; `decimal`, даты и время — строки
+        (`decimal` без потери точности, даты в ISO 8601); замаскированные значения — `null`.
+      properties:
+        columns:
+          type: array
+          items: { $ref: '#/components/schemas/ResultColumn' }
+        rows:
+          type: array
+          items:
+            type: array
+            items:
+              type: [string, number, boolean, 'null']
+        offset: { type: integer }
+        limit: { type: integer }
+        totalRows: { type: integer }
+        truncated: { type: boolean }
+
+    Message:
+      type: object
+      required: [id, chatId, role, blocks, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        chatId: { type: string, format: uuid }
+        role: { type: string, enum: [user, assistant] }
+        runId: { type: [string, 'null'], format: uuid }
+        blocks:
+          type: array
+          items: { $ref: '#/components/schemas/Block' }
+        createdAt: { type: string, format: date-time }
+
+    MessagePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Message' }
+        nextCursor: { type: [string, 'null'] }
+
+    Block:
+      oneOf:
+        - $ref: '#/components/schemas/TextBlock'
+        - $ref: '#/components/schemas/ClarificationBlock'
+        - $ref: '#/components/schemas/InterpretationBlock'
+        - $ref: '#/components/schemas/SqlBlock'
+        - $ref: '#/components/schemas/TableRefBlock'
+        - $ref: '#/components/schemas/RefusalBlock'
+        - $ref: '#/components/schemas/ErrorBlock'
+      discriminator:
+        propertyName: type
+        mapping:
+          text: '#/components/schemas/TextBlock'
+          clarification: '#/components/schemas/ClarificationBlock'
+          interpretation: '#/components/schemas/InterpretationBlock'
+          sql: '#/components/schemas/SqlBlock'
+          table_ref: '#/components/schemas/TableRefBlock'
+          refusal: '#/components/schemas/RefusalBlock'
+          error: '#/components/schemas/ErrorBlock'
+
+    TextBlock:
+      type: object
+      required: [type, text]
+      properties:
+        type: { type: string, const: text }
+        text: { type: string }
+
+    ClarificationBlock:
+      type: object
+      required: [type, question, options, allowFreeText]
+      properties:
+        type: { type: string, const: clarification }
+        question: { type: string, examples: [Учитывать дату выхода на работу или дату предложения о работе?] }
+        options:
+          type: array
+          minItems: 2
+          maxItems: 4
+          items:
+            type: object
+            required: [id, label]
+            properties:
+              id: { type: string }
+              label: { type: string }
+        allowFreeText: { type: boolean, const: true }
+        round:
+          type: integer
+          minimum: 1
+          maximum: 2
+          description: Номер раунда уточнения
+
+    InterpretationBlock:
+      type: object
+      required: [type, interpretation]
+      properties:
+        type: { type: string, const: interpretation }
+        interpretation: { $ref: '#/components/schemas/Interpretation' }
+
+    SqlBlock:
+      type: object
+      required: [type, sql]
+      properties:
+        type: { type: string, const: sql }
+        sql: { type: string }
+        explanation: { type: string }
+
+    TableRefBlock:
+      type: object
+      required: [type, runId, summary]
+      properties:
+        type: { type: string, const: table_ref }
+        runId: { type: string, format: uuid }
+        summary: { $ref: '#/components/schemas/ResultSummary' }
+
+    RefusalBlock:
+      type: object
+      required: [type, code, reason, canRequestAccess]
+      properties:
+        type: { type: string, const: refusal }
+        code: { type: string, enum: [POLICY_VIOLATION, ACCESS_DENIED, NO_DATA] }
+        reason: { type: string }
+        canRequestAccess: { type: boolean }
+        tables:
+          type: array
+          description: Недоступные таблицы, если их существование не скрыто
+          items: { type: string }
+
+    ErrorBlock:
+      type: object
+      required: [type, problem]
+      properties:
+        type: { type: string, const: error }
+        problem: { $ref: '#/components/schemas/Problem' }
+
+    RunEvent:
+      type: object
+      description: Логическое представление события SSE; на проводе передаются поля `id`, `event` и `data`
+      required: [id, event, data]
+      properties:
+        id: { type: integer, minimum: 1 }
+        event:
+          type: string
+          enum: [stage, interpretation, clarification, result, refusal, error, end]
+        data:
+          oneOf:
+            - $ref: '#/components/schemas/StageEventData'
+            - $ref: '#/components/schemas/Interpretation'
+            - $ref: '#/components/schemas/ClarificationBlock'
+            - $ref: '#/components/schemas/ResultEventData'
+            - $ref: '#/components/schemas/RefusalBlock'
+            - $ref: '#/components/schemas/Problem'
+            - $ref: '#/components/schemas/EndEventData'
+
+    StageEventData:
+      type: object
+      required: [stage, status, at]
+      properties:
+        stage: { type: string, enum: [analyze, clarify, generate, validate, repair, execute, verify] }
+        status: { type: string, enum: [started, completed, failed] }
+        at: { type: string, format: date-time }
+
+    ResultEventData:
+      type: object
+      required: [blocks]
+      properties:
+        blocks:
+          type: array
+          items: { $ref: '#/components/schemas/Block' }
+
+    EndEventData:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: '#/components/schemas/RunStatus' }
+
+    Sensitivity:
+      type: string
+      enum: [public, internal, confidential, pii]
+
+    TableSummary:
+      type: object
+      required: [id, fullName, name]
+      properties:
+        id: { type: integer, format: int64 }
+        fullName: { type: string, examples: [dwh.hr.dim_employee] }
+        name: { type: string }
+        businessName: { type: string }
+        description: { type: string }
+        domain: { type: string, examples: [HR] }
+
+    TablePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TableSummary' }
+        nextCursor: { type: [string, 'null'] }
+
+    CatalogColumn:
+      type: object
+      required: [id, name, dataType, sensitivity]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        dataType: { type: string }
+        description: { type: string }
+        sensitivity: { $ref: '#/components/schemas/Sensitivity' }
+        masked:
+          type: boolean
+          description: Для текущего пользователя колонка будет замаскирована
+        dictionaryAllowed: { type: boolean }
+
+    TableDetail:
+      allOf:
+        - $ref: '#/components/schemas/TableSummary'
+        - type: object
+          required: [columns]
+          properties:
+            columns:
+              type: array
+              items: { $ref: '#/components/schemas/CatalogColumn' }
+            hidden: { type: boolean }
+
+    TableMetadataPatch:
+      type: object
+      minProperties: 1
+      properties:
+        businessName: { type: string, maxLength: 200 }
+        description: { type: string, maxLength: 4000 }
+        hidden: { type: boolean }
+
+    ColumnMetadataPatch:
+      type: object
+      minProperties: 1
+      properties:
+        description: { type: string, maxLength: 4000 }
+        sensitivity: { $ref: '#/components/schemas/Sensitivity' }
+        dictionaryAllowed: { type: boolean }
+
+    AccessRequestStatus:
+      type: string
+      enum: [pending, approved, rejected]
+
+    CreateAccessRequest:
+      type: object
+      required: [tableId, justification]
+      properties:
+        tableId: { type: integer, format: int64 }
+        justification: { type: string, minLength: 10, maxLength: 1000 }
+
+    ApproveAccessRequest:
+      type: object
+      required: [validUntil]
+      properties:
+        validUntil:
+          type: string
+          format: date
+          description: Не позднее чем через 90 дней
+        maxSensitivity:
+          $ref: '#/components/schemas/Sensitivity'
+
+    RejectAccessRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+
+    AccessRequest:
+      type: object
+      required: [id, requester, table, justification, status, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        requester: { type: string }
+        table: { $ref: '#/components/schemas/TableSummary' }
+        justification: { type: string }
+        status: { $ref: '#/components/schemas/AccessRequestStatus' }
+        reviewer: { type: string }
+        validUntil: { type: string, format: date }
+        decisionReason: { type: string }
+        createdAt: { type: string, format: date-time }
+        decidedAt: { type: string, format: date-time }
+
+    AccessRequestPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AccessRequest' }
+        nextCursor: { type: [string, 'null'] }
+
+    BlockUserRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+
+    AuditEventType:
+      type: string
+      enum:
+        - login
+        - question_asked
+        - sql_executed
+        - access_denied
+        - export_downloaded
+        - policy_changed
+        - grant_changed
+        - user_blocked
+        - metadata_changed
+
+    AuditEvent:
+      type: object
+      required: [id, occurredAt, eventType, outcome]
+      properties:
+        id: { type: integer, format: int64 }
+        occurredAt: { type: string, format: date-time }
+        actor: { type: string }
+        runId: { type: [string, 'null'], format: uuid }
+        eventType: { $ref: '#/components/schemas/AuditEventType' }
+        outcome: { type: string, enum: [success, denied, failed] }
+        objectType: { type: string }
+        objectId: { type: string }
+        trinoQueryId: { type: string }
+        details:
+          type: object
+          additionalProperties: true
+
+    AuditEventPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AuditEvent' }
+        nextCursor: { type: [string, 'null'] }
+
+    SubjectRule:
+      type: object
+      required: [attribute, operator, value]
+      properties:
+        attribute: { type: string, enum: [department, position, grade, role] }
+        operator: { type: string, enum: [eq, in, gte] }
+        value:
+          description: Строка, число или массив для оператора `in`
+
+    PolicyInput:
+      type: object
+      required: [code, effect, subject, objects]
+      properties:
+        code: { type: string, pattern: '^[A-Z0-9_-]{1,32}$', examples: [P3] }
+        name: { type: string, maxLength: 200 }
+        effect: { type: string, enum: [allow, deny] }
+        subject:
+          type: array
+          description: Условия на атрибуты JWT, объединяются через AND; пустой массив — все сотрудники
+          items: { $ref: '#/components/schemas/SubjectRule' }
+        objects:
+          type: array
+          minItems: 1
+          description: Схемы или таблицы каталога dwh
+          items: { type: string, examples: [dwh.hr.fact_salary, dwh.finance] }
+        maxSensitivity:
+          $ref: '#/components/schemas/Sensitivity'
+        rowConditionTemplate:
+          type: string
+          description: Условие строк с подстановкой атрибутов, только для `allow`
+          examples: ["department_code = '{department}'"]
+        active: { type: boolean, default: true }
+
+    Policy:
+      allOf:
+        - $ref: '#/components/schemas/PolicyInput'
+        - type: object
+          required: [id, version, updatedAt]
+          properties:
+            id: { type: integer, format: int64 }
+            version: { type: integer, minimum: 1 }
+            updatedBy: { type: string }
+            updatedAt: { type: string, format: date-time }
