@@ -34,27 +34,42 @@
 
 ## Публичный API
 
-| Операция | Назначение | Роль | Уровень |
-|---|---|---|---|
-| `GET /me` | профиль и роли текущего пользователя | сотрудник | Core |
-| `GET`, `POST /chats` | список своих диалогов, создание диалога | сотрудник | Core |
-| `GET`, `DELETE /chats/{chatId}` | диалог, удаление диалога | владелец | Core |
-| `GET /chats/{chatId}/messages` | история диалога без строк результатов | владелец | Core |
-| `POST /chats/{chatId}/messages` | задать вопрос; ответ `202` с `runId` | владелец | Core |
-| `GET /runs/{runId}` | состояние запуска | владелец | Core |
-| `GET /runs/{runId}/events` | поток событий SSE | владелец | Core |
-| `POST /runs/{runId}/clarification` | ответ на уточняющий вопрос: вариант или свой текст | владелец | Core |
-| `POST /runs/{runId}/cancel` | отмена обработки | владелец | Core |
-| `POST /runs/{runId}/rerun` | повторное выполнение сохранённого SQL с текущими правами | владелец | Core |
-| `GET /runs/{runId}/result` | строки из кэша; после истечения — 409 `RESULT_EXPIRED` | владелец | Core |
-| `GET /runs/{runId}/export.xlsx` | выгрузка в Excel повторным выполнением | владелец | Core |
-| `POST`, `DELETE /admin/users/{login}/block` | экстренная блокировка и её снятие | администратор ИБ | Core |
-| `GET /admin/audit` | журнал аудита | администратор ИБ | Core |
-| `GET /catalog/tables`, `/catalog/tables/{tableId}` | доступные таблицы | сотрудник | Ext |
-| `GET`, `POST /access-requests` | заявки на доступ | сотрудник | Ext |
-| `POST /access-requests/{id}/approve`, `/reject` | решение по заявке | владелец данных домена | Ext |
-| `PATCH /admin/tables/{id}`, `/admin/columns/{id}` | описания и уровни конфиденциальности | владелец данных домена | Ext |
-| `GET`, `POST`, `PUT`, `DELETE /admin/policies` | политики доступа | администратор ИБ | Ext |
+Операции сгруппированы так же, как в Swagger UI. Колонка «Требование» связывает операцию с [функциональными требованиями](../requirements/functional.md).
+
+| Группа | Операция | Назначение | Роль | Требование | Уровень |
+|---|---|---|---|---|---|
+| `me` | `GET /me` | профиль и роли текущего пользователя | сотрудник | FR-01, FR-09 | Core |
+| `chats` | `GET`, `POST /chats` | список своих диалогов, создание диалога | сотрудник | FR-02 | Core |
+| `chats` | `GET`, `PATCH`, `DELETE /chats/{chatId}` | диалог, переименование, удаление | владелец | FR-02 | Core |
+| `chats` | `GET /chats/{chatId}/messages` | история диалога без строк результатов | владелец | FR-02, FR-08 | Core |
+| `chats` | `POST /chats/{chatId}/messages` | задать вопрос; ответ `202` с `runId` | владелец | FR-02 | Core |
+| `runs` | `GET /runs/{runId}` | состояние запуска, интерпретация, объяснение и SQL | владелец | FR-08, FR-18 | Core |
+| `runs` | `GET /runs/{runId}/events` | поток событий SSE | владелец | FR-08 | Core |
+| `runs` | `POST /runs/{runId}/clarification` | ответ на уточняющий вопрос: вариант или свой текст | владелец | FR-07 | Core |
+| `runs` | `POST /runs/{runId}/cancel` | отмена обработки | владелец | FR-24 | Core |
+| `runs` | `POST /runs/{runId}/rerun` | повторное выполнение сохранённого SQL с текущими правами | владелец | FR-24 | Core |
+| `runs` | `POST /runs/{runId}/refine` | изменение параметров интерпретации и повторный запуск | владелец | FR-08 | Ext |
+| `runs` | `GET /runs/{runId}/result` | строки из кэша; после истечения — 409 `RESULT_EXPIRED` | владелец | FR-08, FR-12 | Core |
+| `runs` | `GET /runs/{runId}/export.xlsx` | выгрузка в Excel повторным выполнением | владелец | FR-12 | Core |
+| `saved-queries` | `GET`, `POST /saved-queries`; `GET`, `PATCH`, `DELETE /saved-queries/{id}` | сохранённые запросы: SQL и настройки графика без строк | владелец | FR-14, FR-15 | Ext |
+| `saved-queries` | `POST /saved-queries/{id}/execute` | выполнение сохранённого SQL с правами текущего сотрудника | владелец | FR-14 | Ext |
+| `dashboards` | `GET`, `POST /dashboards`; `GET`, `PUT`, `DELETE /dashboards/{id}` | дашборды из сохранённых запросов | владелец | FR-14 | Ext |
+| `catalog` | `GET /catalog/domains`, `/catalog/tables`, `/catalog/tables/{tableId}` | домены и доступные таблицы | сотрудник | FR-13 | Ext |
+| `access` | `GET`, `POST /access-requests` | заявки на доступ | сотрудник | FR-23 | Ext |
+| `access` | `POST /access-requests/{id}/approve`, `/reject` | решение по заявке | владелец данных домена | FR-23 | Ext |
+| `access` | `GET /access-grants`, `DELETE /access-grants/{id}` | временные разрешения и их отзыв | сотрудник; отзыв — владелец данных или администратор ИБ | FR-23, NFR-12 | Ext |
+| `admin-users` | `GET /admin/users` | сотрудники, фильтр заблокированных | администратор ИБ | FR-25 | Core |
+| `admin-users` | `POST`, `DELETE /admin/users/{login}/block` | экстренная блокировка и её снятие | администратор ИБ | FR-25 | Core |
+| `admin-audit` | `GET /admin/audit` | журнал аудита | администратор ИБ | FR-19 | Core |
+| `admin-audit` | `GET /admin/analytics/usage` | доля успешных ответов, отказы, время обработки, востребованные таблицы | администратор ИБ | FR-21 | Ext |
+| `admin-sources` | `GET /admin/data-sources`, `/admin/data-sources/{id}`; `POST /admin/data-sources/{id}/sync` | структура подключённых источников, синхронизация каталога | администратор ИБ | FR-16 | Ext |
+| `admin-sources` | `GET /admin/domains`, `PUT /admin/domains/{id}/stewards` | домены и назначение владельцев данных | администратор ИБ | FR-17, FR-23 | Ext |
+| `admin-metadata` | `GET /admin/tables`, `GET`, `PATCH /admin/tables/{id}`, `PATCH /admin/columns/{id}` | описания и уровни конфиденциальности, включая скрытые таблицы | владелец данных домена | FR-17 | Ext |
+| `admin-metadata` | `GET`, `POST /admin/glossary`; `PUT`, `DELETE /admin/glossary/{id}` | глоссарий терминов для AI-пайплайна | владелец данных | FR-04, FR-05 | Ext |
+| `admin-verified-queries` | `GET`, `POST /admin/verified-queries`; `GET`, `PUT`, `DELETE /admin/verified-queries/{id}` | библиотека проверенных запросов | владелец данных домена | FR-20 | Ext |
+| `admin-policies` | `GET`, `POST /admin/policies`; `PUT`, `DELETE /admin/policies/{id}` | политики доступа | администратор ИБ | FR-22 | Ext |
+
+Требования без собственных операций: FR-03–FR-06, FR-10 выполняются внутри обработки запуска и AI-сервиса, FR-11 — процессом загрузки, FR-15 — на клиенте по строкам результата.
 
 Пути указаны относительно `/api/v1`.
 
@@ -73,7 +88,7 @@
 
 | Сервис | Адрес | Авторизация |
 |---|---|---|
-| Backend | `http://127.0.0.1:8000/swagger-ui.html` — показывает `backend-api.yaml` | кнопка Authorize, токен из `scripts/dev-token.sh` |
+| Backend | `http://127.0.0.1:8000/swagger-ui.html` — показывает `backend-api.yaml`; группы свёрнуты, доступен поиск по группам и ссылки на операции | кнопка Authorize, токен из `scripts/dev-token.sh [логин]` |
 | AI-сервис | `http://127.0.0.1:8001/v1/docs` — описание, построенное FastAPI; соответствие контракту проверяет тест `test_contract.py` | сервисный токен `AI_SERVICE_TOKEN` из `.env` |
 
 Запуск локального окружения описан в [README.md](../../README.md) в корне репозитория.
