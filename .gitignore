@@ -233,3 +233,8 @@ node_modules/
 
 # Local secret files
 /secrets/
+
+# Gradle и IDE
+.gradle/
+.idea/
+*.iml
