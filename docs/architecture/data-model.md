@@ -58,6 +58,7 @@ erDiagram
         uuid user_id FK
         uuid question_message_id FK
         uuid idempotency_key
+        varchar request_hash "хэш тела запроса для проверки Idempotency-Key"
         varchar status
         varchar error_code
         varchar decision "generate, clarify, refuse, no_data"
@@ -129,7 +130,8 @@ erDiagram
     db_column ||--o{ table_relation : "целевая колонка"
     glossary_term ||--o{ glossary_link : "связи"
     db_column ||--o{ glossary_link : "термины"
-    verified_query }o--o{ db_table : "использует"
+    verified_query ||--o{ verified_query_table : "таблицы"
+    db_table ||--o{ verified_query_table : "в проверенных запросах"
 
     data_source {
         bigint id PK
@@ -206,6 +208,10 @@ erDiagram
         uuid approved_by FK
         varchar status
     }
+    verified_query_table {
+        bigint query_id PK
+        bigint table_id PK
+    }
     metadata_change {
         bigint id PK
         varchar object_type
@@ -272,6 +278,8 @@ erDiagram
         text justification
         varchar status "pending, approved, rejected"
         uuid reviewer_id FK
+        text decision_reason
+        timestamptz created_at
         timestamptz decided_at
     }
     access_grant {
@@ -312,12 +320,13 @@ erDiagram
 - `query_run` хранит состояние запуска, аренду (`lease_owner`, `lease_until`), запрос на отмену и ревизию прав, с которой выполнен запуск. Пара (`user_id`, `idempotency_key`) уникальна. В диалоге допускается не более одного незавершённого запуска.
 - `query_run.decision` хранит решение AI-сервиса по результату анализа вопроса: `generate`, `clarify`, `refuse` или `no_data`. Повторное выполнение (`POST /runs/{runId}/rerun`) создаёт новый запуск с сохранённым SQL без обращения к языковой модели.
 - `audit_event.event_type` принимает значения из схемы `AuditEventType` контракта [backend-api.yaml](../api/backend-api.yaml): `login`, `question_asked`, `sql_executed`, `access_denied`, `export_downloaded`, `policy_changed`, `grant_changed`, `user_blocked`, `metadata_changed`.
+- `query_run.request_hash` — хэш тела запроса: повтор с тем же `Idempotency-Key` и другим телом отклоняется с кодом `IDEMPOTENCY_KEY_REUSED`.
 - `run_event` — журнал событий SSE для повтора по `Last-Event-ID`.
 - `run_result` хранит сведения о результате без строк: колонки, число строк, признак усечения, результаты проверок. Строки находятся только в кэше в памяти backend.
 - `message.blocks` содержит типизированные блоки. Блок `table_ref` ссылается на запуск; строки при отображении берутся из кэша или запрашиваются повторно.
 - `access_policy` содержит только эффекты `allow` и `deny`; маски и фильтры строк выводятся из `max_sensitivity` и `row_condition_template` по правилам, описанным в документе [Разграничение доступа](access-control.md#семантика-политик).
 - `access_revision` увеличивается при любом изменении политик, разрешений, блокировок и уровней конфиденциальности. Максимальное значение — ревизия пакета политик.
-- Для `audit_event` пользователю БД разрешены только INSERT и SELECT; таблица секционируется по месяцам.
+- Для `audit_event` пользователю БД разрешены только INSERT и SELECT, в том числе в секциях; таблица секционируется по месяцам. Миграция создаёт секции на 24 месяца вперёд и секцию по умолчанию.
 - `db_table.hidden` — сам факт существования таблицы не раскрывается пользователям без доступа.
 
 ## Роли PostgreSQL

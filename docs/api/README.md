@@ -69,6 +69,15 @@
 | `GET /v1/health` | проверка готовности | без аутентификации |
 | `GET /internal/opa/bundle.tar.gz` | пакет политик с поддержкой ETag | OPA, токен Bearer; внутренний порт backend; в контракт Web-приложения не входит |
 
+## Swagger UI
+
+| Сервис | Адрес | Авторизация |
+|---|---|---|
+| Backend | `http://127.0.0.1:8000/swagger-ui.html` — показывает `backend-api.yaml` | кнопка Authorize, токен из `scripts/dev-token.sh` |
+| AI-сервис | `http://127.0.0.1:8001/v1/docs` — описание, построенное FastAPI; соответствие контракту проверяет тест `test_contract.py` | сервисный токен `AI_SERVICE_TOKEN` из `.env` |
+
+Запуск локального окружения описан в [README.md](../../README.md) в корне репозитория.
+
 ## Инструменты
 
 Проверка спецификаций (выполняется и в CI):
@@ -102,4 +111,4 @@ npx @stoplight/prism-cli@5.16.0 mock docs/api/ai-service-api.yaml -p 4011
 | Backend | openapi-generator, генератор `spring` с `interfaceOnly=true`, `useSpringBoot3=true` | интерфейсы контроллеров и DTO; контроллеры реализуют интерфейсы, расхождение с контрактом не компилируется |
 | Backend, клиент AI-сервиса | openapi-generator, генератор `java` с библиотекой `restclient` | клиент и DTO |
 | Frontend (Angular) | openapi-generator, генератор `typescript-angular` | сервисы и модели TypeScript |
-| AI-сервис | datamodel-code-generator | модели Pydantic; в CI описание, построенное FastAPI, сравнивается с `ai-service-api.yaml` |
+| AI-сервис | datamodel-code-generator, настройки в `ai-service/pyproject.toml` | модели Pydantic в `contract/models.py`; CI проверяет, что файл соответствует контракту, а тест сравнивает маршруты FastAPI с `ai-service-api.yaml` |
