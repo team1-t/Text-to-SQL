@@ -6,34 +6,49 @@ info:
   description: |
     Контракт Web-приложение ↔ Backend. Черновик вехи М3; после ревью фиксируется как версия 1.0.0.
 
-    Общие правила:
-    - Все операции, кроме отмеченных, требуют токен Keycloak (`Authorization: Bearer`, `aud = text2sql-api`).
-    - Порядок проверок: аутентификация → блокировка → владелец ресурса → ограничение частоты → валидация → постановка в обработку.
-    - Чужой диалог, запуск или результат возвращает `404`, а не `403`, чтобы не раскрывать существование ресурса.
-    - Операции, создающие запуск, требуют заголовок `Idempotency-Key`; повтор с тем же ключом возвращает существующий запуск.
-    - Ошибки возвращаются в формате Problem Details (RFC 9457) с машинным кодом `code`.
-    - Имена полей — camelCase; даты и время — ISO 8601 в UTC.
-    - Операции с `x-scope: extended` относятся к расширенному MVP.
+    **Авторизация.** Все операции требуют токен доступа Keycloak с аудиторией `text2sql-api`.
+    Нажмите **Authorize** и вставьте токен; локально его выдаёт скрипт `scripts/dev-token.sh`, срок действия — 5 минут.
+
+    **Ошибки** возвращаются в формате Problem Details (RFC 9457) с машинным кодом `code`.
+    Чужой диалог, запуск или результат возвращает `404`, а не `403`, чтобы не раскрывать существование ресурса.
+
+    **Уровни реализации.** Операции расширенного MVP отмечены в описании и расширением `x-scope: extended`.
+
+    Имена полей — camelCase; даты и время — ISO 8601 в UTC. Полный перечень правил приведён в `docs/api/README.md`.
 servers:
-  - url: http://127.0.0.1:8000/api/v1
-    description: Локальная разработка
   - url: /api/v1
-    description: Стенд за nginx
+    description: Текущий адрес (backend или стенд за nginx)
+  - url: http://127.0.0.1:8000/api/v1
+    description: Локальный backend
 security:
   - bearerAuth: []
 tags:
   - name: me
-    description: Текущий пользователь
+    description: Профиль текущего пользователя
   - name: chats
-    description: Диалоги и сообщения
+    description: Диалоги и вопросы
   - name: runs
-    description: Обработка вопроса, события и результат
+    description: Обработка вопроса, события SSE, результат и выгрузка
+  - name: saved-queries
+    description: Сохранённые запросы (расширенный MVP)
+  - name: dashboards
+    description: Дашборды из сохранённых запросов (расширенный MVP)
   - name: catalog
     description: Каталог доступных данных (расширенный MVP)
-  - name: access-requests
-    description: Заявки на временный доступ (расширенный MVP)
-  - name: admin
-    description: Администрирование
+  - name: access
+    description: Заявки на доступ и временные разрешения (расширенный MVP)
+  - name: admin-users
+    description: Сотрудники и экстренная блокировка — администратор ИБ
+  - name: admin-audit
+    description: Журнал аудита и аналитика использования — администратор ИБ
+  - name: admin-sources
+    description: Источники данных и домены — администратор ИБ (расширенный MVP)
+  - name: admin-metadata
+    description: Описания таблиц и колонок, глоссарий — владелец данных (расширенный MVP)
+  - name: admin-verified-queries
+    description: Библиотека проверенных запросов — владелец данных (расширенный MVP)
+  - name: admin-policies
+    description: Политики доступа — администратор ИБ (расширенный MVP)
 
 paths:
   /me:
@@ -101,6 +116,25 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [chats]
+      operationId: renameChat
+      summary: Переименовать диалог
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateChatRequest' }
+      responses:
+        '200':
+          description: Диалог
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Chat' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
     delete:
       tags: [chats]
       operationId: deleteChat
@@ -289,6 +323,37 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
+  /runs/{runId}/refine:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [runs]
+      operationId: refineRun
+      summary: Изменить интерпретацию и выполнить заново
+      description: |
+        Расширенный MVP. Создаёт в том же диалоге новый запуск с изменёнными параметрами интерпретации: метриками, разрезами, фильтрами и периодом.
+        Этап анализа вопроса пропускается, SQL формируется заново. Исходный запуск должен быть завершён успешно (`SUCCEEDED`), иначе возвращается `409` с кодом `RUN_NOT_SUCCEEDED`.
+      x-scope: extended
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefineRunRequest' }
+      responses:
+        '202':
+          description: Новый запуск принят
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
   /runs/{runId}/result:
     parameters:
       - $ref: '#/components/parameters/RunId'
@@ -341,17 +406,255 @@ paths:
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
+  /saved-queries:
+    get:
+      tags: [saved-queries]
+      operationId: listSavedQueries
+      summary: Свои сохранённые запросы
+      description: Расширенный MVP.
+      x-scope: extended
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница сохранённых запросов, от новых к старым
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedQueryPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [saved-queries]
+      operationId: createSavedQuery
+      summary: Сохранить запрос
+      description: |
+        Расширенный MVP. Сохраняет SQL успешного запуска, его интерпретацию и настройки графика. Строки результата не сохраняются (ADR-0011).
+        Для незавершённого или неуспешного запуска возвращается `409` с кодом `RUN_NOT_SUCCEEDED`.
+      x-scope: extended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateSavedQueryRequest' }
+      responses:
+        '201':
+          description: Запрос сохранён
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedQuery' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /saved-queries/{savedQueryId}:
+    parameters:
+      - $ref: '#/components/parameters/SavedQueryId'
+    get:
+      tags: [saved-queries]
+      operationId: getSavedQuery
+      summary: Сохранённый запрос
+      description: Расширенный MVP.
+      x-scope: extended
+      responses:
+        '200':
+          description: Сохранённый запрос
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedQuery' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [saved-queries]
+      operationId: updateSavedQuery
+      summary: Изменить название или настройки графика
+      description: Расширенный MVP. SQL сохранённого запроса не изменяется.
+      x-scope: extended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SavedQueryPatch' }
+      responses:
+        '200':
+          description: Сохранённый запрос
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SavedQuery' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+    delete:
+      tags: [saved-queries]
+      operationId: deleteSavedQuery
+      summary: Удалить сохранённый запрос
+      description: Расширенный MVP. Запрос удаляется и со всех дашбордов сотрудника.
+      x-scope: extended
+      responses:
+        '204': { description: Запрос удалён }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /saved-queries/{savedQueryId}/execute:
+    parameters:
+      - $ref: '#/components/parameters/SavedQueryId'
+    post:
+      tags: [saved-queries]
+      operationId: executeSavedQuery
+      summary: Выполнить сохранённый запрос
+      description: |
+        Расширенный MVP. Выполняет сохранённый SQL от имени текущего сотрудника и с его текущими правами, без обращения к языковой модели, и возвращает до 1 000 строк.
+        Запрос проходит SQL Guard, ограничения ресурсов и проверки результата так же, как в диалоге; строки не сохраняются.
+        Если права сотрудника больше не позволяют выполнить запрос, возвращается `403` с кодом `ACCESS_DENIED`.
+      x-scope: extended
+      responses:
+        '200':
+          description: Результат выполнения
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryExecutionResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /dashboards:
+    get:
+      tags: [dashboards]
+      operationId: listDashboards
+      summary: Свои дашборды
+      description: Расширенный MVP.
+      x-scope: extended
+      responses:
+        '200':
+          description: Дашборды сотрудника, от недавно изменённых к давним
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DashboardSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [dashboards]
+      operationId: createDashboard
+      summary: Создать дашборд
+      description: Расширенный MVP. Виджеты ссылаются только на собственные сохранённые запросы сотрудника.
+      x-scope: extended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DashboardInput' }
+      responses:
+        '201':
+          description: Дашборд создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dashboard' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /dashboards/{dashboardId}:
+    parameters:
+      - $ref: '#/components/parameters/DashboardId'
+    get:
+      tags: [dashboards]
+      operationId: getDashboard
+      summary: Дашборд
+      description: |
+        Расширенный MVP. Возвращает состав и расположение виджетов без данных. Для получения данных клиент вызывает
+        `POST /saved-queries/{savedQueryId}/execute` для каждого виджета: запросы выполняются с правами просматривающего сотрудника,
+        результаты не сохраняются, обновление по расписанию не выполняется.
+      x-scope: extended
+      responses:
+        '200':
+          description: Дашборд
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dashboard' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [dashboards]
+      operationId: updateDashboard
+      summary: Изменить дашборд
+      description: Расширенный MVP. Заменяет название и состав виджетов. Передаётся ожидаемая версия; при несовпадении возвращается `409` с кодом `VERSION_CONFLICT`.
+      x-scope: extended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/DashboardInput'
+                - type: object
+                  required: [version]
+                  properties:
+                    version: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Дашборд изменён
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dashboard' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+    delete:
+      tags: [dashboards]
+      operationId: deleteDashboard
+      summary: Удалить дашборд
+      description: Расширенный MVP. Сохранённые запросы не удаляются.
+      x-scope: extended
+      responses:
+        '204': { description: Дашборд удалён }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /catalog/domains:
+    get:
+      tags: [catalog]
+      operationId: listCatalogDomains
+      summary: Домены данных
+      description: Расширенный MVP. Домены, в которых сотруднику доступна хотя бы одна таблица.
+      x-scope: extended
+      responses:
+        '200':
+          description: Домены с числом доступных таблиц
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/CatalogDomain' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /catalog/tables:
     get:
       tags: [catalog]
       operationId: listCatalogTables
       summary: Доступные таблицы
+      description: Расширенный MVP. Скрытые таблицы и таблицы вне области доступа сотрудника не возвращаются.
       x-scope: extended
       parameters:
         - name: q
           in: query
           description: Поиск по имени и описанию
           schema: { type: string, maxLength: 200 }
+        - $ref: '#/components/parameters/DomainFilter'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -370,6 +673,7 @@ paths:
       tags: [catalog]
       operationId: getCatalogTable
       summary: Карточка таблицы
+      description: Расширенный MVP. Колонки с признаком `masked` будут замаскированы для текущего сотрудника.
       x-scope: extended
       responses:
         '200':
@@ -383,9 +687,10 @@ paths:
 
   /access-requests:
     get:
-      tags: [access-requests]
+      tags: [access]
       operationId: listAccessRequests
       summary: Заявки на доступ
+      description: Расширенный MVP.
       x-scope: extended
       parameters:
         - name: role
@@ -406,9 +711,10 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
     post:
-      tags: [access-requests]
+      tags: [access]
       operationId: createAccessRequest
       summary: Подать заявку на доступ
+      description: Расширенный MVP. Для таблицы с уже действующим разрешением или незакрытой заявкой возвращается `409` с кодом `ALREADY_EXISTS`.
       x-scope: extended
       requestBody:
         required: true
@@ -431,10 +737,10 @@ paths:
     parameters:
       - $ref: '#/components/parameters/RequestId'
     post:
-      tags: [access-requests]
+      tags: [access]
       operationId: approveAccessRequest
       summary: Согласовать заявку
-      description: Доступно только владельцу данных домена таблицы. Создаёт временное разрешение.
+      description: Расширенный MVP. Роль `data_steward` для домена таблицы. Создаёт временное разрешение и увеличивает ревизию прав.
       x-scope: extended
       requestBody:
         required: true
@@ -457,9 +763,10 @@ paths:
     parameters:
       - $ref: '#/components/parameters/RequestId'
     post:
-      tags: [access-requests]
+      tags: [access]
       operationId: rejectAccessRequest
       summary: Отклонить заявку
+      description: Расширенный MVP. Роль `data_steward` для домена таблицы.
       x-scope: extended
       requestBody:
         required: true
@@ -477,14 +784,84 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /access-grants:
+    get:
+      tags: [access]
+      operationId: listAccessGrants
+      summary: Временные разрешения
+      description: Расширенный MVP. По умолчанию возвращаются только действующие разрешения.
+      x-scope: extended
+      parameters:
+        - name: role
+          in: query
+          description: '`holder` — свои разрешения; `reviewer` — разрешения к доменам, где пользователь владелец данных'
+          schema: { type: string, enum: [holder, reviewer], default: holder }
+        - name: active
+          in: query
+          description: '`false` — включить истёкшие и отозванные'
+          schema: { type: boolean, default: true }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница разрешений
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessGrantPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /access-grants/{grantId}:
+    parameters:
+      - $ref: '#/components/parameters/GrantId'
+    delete:
+      tags: [access]
+      operationId: revokeAccessGrant
+      summary: Отозвать временное разрешение
+      description: |
+        Расширенный MVP. Роль `data_steward` для домена таблицы или `security_admin`. Разрешение перестаёт действовать не позднее чем через 30 секунд;
+        ревизия прав увеличивается. Повторный отзыв не является ошибкой.
+      x-scope: extended
+      responses:
+        '204': { description: Разрешение отозвано }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/users:
+    get:
+      tags: [admin-users]
+      operationId: listUsers
+      summary: Сотрудники
+      description: Роль `security_admin`. Сотрудники, хотя бы раз входившие в сервис; учётные записи ведутся в корпоративном каталоге.
+      parameters:
+        - name: q
+          in: query
+          description: Поиск по логину и ФИО
+          schema: { type: string, maxLength: 100 }
+        - name: blocked
+          in: query
+          description: '`true` — только заблокированные'
+          schema: { type: boolean }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница сотрудников, по логину
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /admin/users/{login}/block:
     parameters:
       - $ref: '#/components/parameters/Login'
     post:
-      tags: [admin]
+      tags: [admin-users]
       operationId: blockUser
       summary: Экстренная блокировка сотрудника
-      description: Роль `security_admin`. Backend немедленно отклоняет запросы сотрудника и отменяет его активные запуски; OPA получает блокировку не позднее чем через 30 секунд.
+      description: Роль `security_admin`. Причина записывается в журнал аудита. Backend немедленно отклоняет запросы сотрудника и отменяет его активные запуски; OPA получает блокировку не позднее чем через 30 секунд.
       requestBody:
         required: true
         content:
@@ -496,7 +873,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
     delete:
-      tags: [admin]
+      tags: [admin-users]
       operationId: unblockUser
       summary: Снять блокировку
       description: Роль `security_admin`.
@@ -508,7 +885,7 @@ paths:
 
   /admin/audit:
     get:
-      tags: [admin]
+      tags: [admin-audit]
       operationId: listAuditEvents
       summary: Журнал аудита
       description: Роль `security_admin`. Записи не содержат строк результатов и токенов.
@@ -540,14 +917,187 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /admin/analytics/usage:
+    get:
+      tags: [admin-audit]
+      operationId: getUsageAnalytics
+      summary: Аналитика использования
+      description: Расширенный MVP. Роль `security_admin`. Доля успешных ответов, отказы, время обработки и востребованные таблицы за период до 366 дней.
+      x-scope: extended
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          description: Включительно
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Показатели за период
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UsageAnalytics' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /admin/data-sources:
+    get:
+      tags: [admin-sources]
+      operationId: listDataSources
+      summary: Подключённые источники
+      description: Расширенный MVP. Роль `security_admin`.
+      x-scope: extended
+      responses:
+        '200':
+          description: Источники данных и каталоги Trino
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DataSource' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/data-sources/{sourceId}:
+    parameters:
+      - $ref: '#/components/parameters/SourceId'
+    get:
+      tags: [admin-sources]
+      operationId: getDataSource
+      summary: Структура источника
+      description: Расширенный MVP. Роль `security_admin`. Схемы и таблицы источника по данным последней синхронизации каталога, включая скрытые.
+      x-scope: extended
+      responses:
+        '200':
+          description: Источник со схемами и таблицами
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DataSourceDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/data-sources/{sourceId}/sync:
+    parameters:
+      - $ref: '#/components/parameters/SourceId'
+    post:
+      tags: [admin-sources]
+      operationId: syncDataSource
+      summary: Запустить синхронизацию каталога
+      description: |
+        Расширенный MVP. Роль `security_admin`. Синхронизация выполняется асинхронно; изменения передаются в индекс AI-сервиса.
+        Если синхронизация уже выполняется, возвращается `409` с кодом `SYNC_IN_PROGRESS`.
+      x-scope: extended
+      responses:
+        '202':
+          description: Синхронизация запущена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DataSource' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /admin/domains:
+    get:
+      tags: [admin-sources]
+      operationId: listDomains
+      summary: Домены данных и их владельцы
+      description: Расширенный MVP. Роль `security_admin`.
+      x-scope: extended
+      responses:
+        '200':
+          description: Домены
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Domain' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/domains/{domainId}/stewards:
+    parameters:
+      - $ref: '#/components/parameters/DomainId'
+    put:
+      tags: [admin-sources]
+      operationId: setDomainStewards
+      summary: Назначить владельцев данных домена
+      description: |
+        Расширенный MVP. Роль `security_admin`. Заменяет список владельцев домена. У назначаемых сотрудников должна быть роль `data_steward` в Keycloak;
+        изменение записывается в журнал аудита.
+      x-scope: extended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DomainStewardsInput' }
+      responses:
+        '200':
+          description: Домен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Domain' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /admin/tables:
+    get:
+      tags: [admin-metadata]
+      operationId: listAdminTables
+      summary: Таблицы доменов владельца
+      description: Расширенный MVP. Роль `data_steward`. Таблицы доменов, закреплённых за владельцем данных, включая скрытые.
+      x-scope: extended
+      parameters:
+        - name: q
+          in: query
+          description: Поиск по имени и описанию
+          schema: { type: string, maxLength: 200 }
+        - $ref: '#/components/parameters/DomainFilter'
+        - name: hidden
+          in: query
+          schema: { type: boolean }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница таблиц
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TablePage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /admin/tables/{tableId}:
     parameters:
       - $ref: '#/components/parameters/TableId'
+    get:
+      tags: [admin-metadata]
+      operationId: getAdminTable
+      summary: Таблица со всеми колонками
+      description: Расширенный MVP. Роль `data_steward` для домена таблицы. Возвращает описания и уровни конфиденциальности всех колонок без учёта масок.
+      x-scope: extended
+      responses:
+        '200':
+          description: Таблица
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TableDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     patch:
-      tags: [admin]
+      tags: [admin-metadata]
       operationId: updateTableMetadata
       summary: Изменить описание таблицы
-      description: Роль `data_steward` для домена таблицы. Изменение увеличивает ревизию прав, если меняется признак `hidden`.
+      description: Расширенный MVP. Роль `data_steward` для домена таблицы. Изменение увеличивает ревизию прав, если меняется признак `hidden`.
       x-scope: extended
       requestBody:
         required: true
@@ -569,10 +1119,10 @@ paths:
     parameters:
       - $ref: '#/components/parameters/ColumnId'
     patch:
-      tags: [admin]
+      tags: [admin-metadata]
       operationId: updateColumnMetadata
       summary: Изменить описание и уровень конфиденциальности колонки
-      description: Роль `data_steward` для домена таблицы. Изменение уровня конфиденциальности увеличивает ревизию прав.
+      description: Расширенный MVP. Роль `data_steward` для домена таблицы. Изменение уровня конфиденциальности увеличивает ревизию прав.
       x-scope: extended
       requestBody:
         required: true
@@ -590,12 +1140,194 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/UnprocessableEntity' }
 
+  /admin/glossary:
+    get:
+      tags: [admin-metadata]
+      operationId: listGlossaryTerms
+      summary: Термины глоссария
+      description: Расширенный MVP. Роль `data_steward`.
+      x-scope: extended
+      parameters:
+        - name: q
+          in: query
+          description: Поиск по термину и синонимам
+          schema: { type: string, maxLength: 100 }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница терминов, по алфавиту
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GlossaryTermPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [admin-metadata]
+      operationId: createGlossaryTerm
+      summary: Добавить термин
+      description: Расширенный MVP. Роль `data_steward`. Термин передаётся в индекс AI-сервиса. Для существующего термина возвращается `409` с кодом `ALREADY_EXISTS`.
+      x-scope: extended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GlossaryTermInput' }
+      responses:
+        '201':
+          description: Термин добавлен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GlossaryTerm' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /admin/glossary/{termId}:
+    parameters:
+      - $ref: '#/components/parameters/TermId'
+    put:
+      tags: [admin-metadata]
+      operationId: updateGlossaryTerm
+      summary: Изменить термин
+      description: Расширенный MVP. Роль `data_steward`.
+      x-scope: extended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GlossaryTermInput' }
+      responses:
+        '200':
+          description: Термин изменён
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GlossaryTerm' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+    delete:
+      tags: [admin-metadata]
+      operationId: deleteGlossaryTerm
+      summary: Удалить термин
+      description: Расширенный MVP. Роль `data_steward`. Термин удаляется из индекса AI-сервиса.
+      x-scope: extended
+      responses:
+        '204': { description: Термин удалён }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/verified-queries:
+    get:
+      tags: [admin-verified-queries]
+      operationId: listVerifiedQueries
+      summary: Проверенные запросы
+      description: Расширенный MVP. Роль `data_steward`. Запросы к таблицам доменов владельца.
+      x-scope: extended
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/VerifiedQueryStatus' }
+        - name: q
+          in: query
+          description: Поиск по тексту вопроса
+          schema: { type: string, maxLength: 200 }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Страница запросов
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VerifiedQueryPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [admin-verified-queries]
+      operationId: createVerifiedQuery
+      summary: Добавить проверенный запрос
+      description: |
+        Расширенный MVP. Роль `data_steward` для доменов всех таблиц запроса. Запрос можно создать по успешному запуску (`sourceRunId`).
+        SQL проходит SQL Guard и `EXPLAIN (TYPE VALIDATE)`; при ошибке возвращается `422` с описанием в поле `sql`.
+        Утверждённые запросы передаются в индекс AI-сервиса и используются как примеры при формировании SQL.
+      x-scope: extended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VerifiedQueryInput' }
+      responses:
+        '201':
+          description: Запрос добавлен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VerifiedQuery' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+
+  /admin/verified-queries/{verifiedQueryId}:
+    parameters:
+      - $ref: '#/components/parameters/VerifiedQueryId'
+    get:
+      tags: [admin-verified-queries]
+      operationId: getVerifiedQuery
+      summary: Проверенный запрос
+      description: Расширенный MVP. Роль `data_steward`.
+      x-scope: extended
+      responses:
+        '200':
+          description: Запрос
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VerifiedQuery' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [admin-verified-queries]
+      operationId: updateVerifiedQuery
+      summary: Изменить или утвердить запрос
+      description: Расширенный MVP. Роль `data_steward` для доменов всех таблиц запроса. Перевод в `approved` выполняет повторную проверку SQL.
+      x-scope: extended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VerifiedQueryInput' }
+      responses:
+        '200':
+          description: Запрос изменён
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VerifiedQuery' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+    delete:
+      tags: [admin-verified-queries]
+      operationId: archiveVerifiedQuery
+      summary: Перенести запрос в архив
+      description: Расширенный MVP. Роль `data_steward`. Запрос получает статус `archived` и удаляется из индекса AI-сервиса.
+      x-scope: extended
+      responses:
+        '204': { description: Запрос перенесён в архив }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /admin/policies:
     get:
-      tags: [admin]
+      tags: [admin-policies]
       operationId: listPolicies
       summary: Политики доступа
-      description: Роль `security_admin`.
+      description: Расширенный MVP. Роль `security_admin`.
       x-scope: extended
       responses:
         '200':
@@ -608,10 +1340,10 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
     post:
-      tags: [admin]
+      tags: [admin-policies]
       operationId: createPolicy
       summary: Создать политику
-      description: Роль `security_admin`. Увеличивает ревизию прав.
+      description: Расширенный MVP. Роль `security_admin`. Для существующего кода политики возвращается `409` с кодом `ALREADY_EXISTS`; увеличивает ревизию прав.
       x-scope: extended
       requestBody:
         required: true
@@ -633,10 +1365,10 @@ paths:
     parameters:
       - $ref: '#/components/parameters/PolicyId'
     put:
-      tags: [admin]
+      tags: [admin-policies]
       operationId: updatePolicy
       summary: Изменить политику
-      description: Роль `security_admin`. Передаётся ожидаемая версия; при несовпадении возвращается `409`.
+      description: Расширенный MVP. Роль `security_admin`. Передаётся ожидаемая версия; при несовпадении возвращается `409` с кодом `VERSION_CONFLICT`.
       x-scope: extended
       requestBody:
         required: true
@@ -661,10 +1393,10 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/UnprocessableEntity' }
     delete:
-      tags: [admin]
+      tags: [admin-policies]
       operationId: deactivatePolicy
       summary: Отключить политику
-      description: Роль `security_admin`. Политика не удаляется, а помечается неактивной; увеличивает ревизию прав.
+      description: Расширенный MVP. Роль `security_admin`. Политика не удаляется, а помечается неактивной; увеличивает ревизию прав.
       x-scope: extended
       responses:
         '204': { description: Политика отключена }
@@ -711,6 +1443,46 @@ components:
       in: path
       required: true
       schema: { type: integer, format: int64 }
+    SavedQueryId:
+      name: savedQueryId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    DashboardId:
+      name: dashboardId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    GrantId:
+      name: grantId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    SourceId:
+      name: sourceId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    DomainId:
+      name: domainId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    TermId:
+      name: termId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    VerifiedQueryId:
+      name: verifiedQueryId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+    DomainFilter:
+      name: domain
+      in: query
+      description: Код домена данных
+      schema: { type: string, maxLength: 64, examples: [HR] }
     Login:
       name: login
       in: path
@@ -750,7 +1522,7 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     Forbidden:
-      description: Сотрудник заблокирован (`USER_BLOCKED`) или у него нет нужной роли (`FORBIDDEN`)
+      description: Сотрудник заблокирован (`USER_BLOCKED`), у него нет нужной роли (`FORBIDDEN`) или, для операций с выполнением SQL, нет доступа к данным (`ACCESS_DENIED`)
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -827,6 +1599,7 @@ components:
         - RUN_IN_PROGRESS
         - RUN_NOT_AWAITING_CLARIFICATION
         - RUN_ALREADY_FINISHED
+        - RUN_NOT_SUCCEEDED
         - RESULT_EXPIRED
         - RATE_LIMITED
         - QUEUE_FULL
@@ -839,6 +1612,8 @@ components:
         - QUERY_ENGINE_UNAVAILABLE
         - INTERRUPTED
         - VERSION_CONFLICT
+        - ALREADY_EXISTS
+        - SYNC_IN_PROGRESS
         - INTERNAL_ERROR
 
     Role:
@@ -862,6 +1637,12 @@ components:
       type: object
       properties:
         title: { type: string, maxLength: 120 }
+
+    UpdateChatRequest:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
 
     Chat:
       type: object
@@ -972,6 +1753,12 @@ components:
             from: { type: string, format: date }
             to: { type: string, format: date }
 
+    RefineRunRequest:
+      type: object
+      required: [interpretation]
+      properties:
+        interpretation: { $ref: '#/components/schemas/Interpretation' }
+
     ClarificationAnswer:
       type: object
       description: Либо `optionId`, либо `text`
@@ -1040,6 +1827,145 @@ components:
         limit: { type: integer }
         totalRows: { type: integer }
         truncated: { type: boolean }
+
+    ChartSettings:
+      type: object
+      description: Настройки графика; график строится на клиенте из строк результата
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [table, line, bar, card]
+          description: '`line` — дата и число, `bar` — категория и число, `card` — одно значение'
+        x:
+          type: string
+          description: Колонка оси X
+        y:
+          type: array
+          minItems: 1
+          maxItems: 5
+          description: Колонки со значениями
+          items: { type: string }
+
+    QueryExecutionResult:
+      type: object
+      description: Результат синхронного выполнения; значения представлены так же, как в `ResultPage`
+      required: [columns, rows, totalRows, truncated, checks, executedAt]
+      properties:
+        columns:
+          type: array
+          items: { $ref: '#/components/schemas/ResultColumn' }
+        rows:
+          type: array
+          items:
+            type: array
+            items:
+              type: [string, number, boolean, 'null']
+        totalRows: { type: integer, minimum: 0 }
+        truncated:
+          type: boolean
+          description: Достигнуто ограничение в 1 000 строк
+        checks:
+          type: array
+          items: { $ref: '#/components/schemas/ResultCheck' }
+        executedAt: { type: string, format: date-time }
+
+    CreateSavedQueryRequest:
+      type: object
+      required: [runId, title]
+      properties:
+        runId:
+          type: string
+          format: uuid
+          description: Успешный запуск, SQL которого сохраняется
+        title: { type: string, minLength: 1, maxLength: 120 }
+        chart: { $ref: '#/components/schemas/ChartSettings' }
+
+    SavedQueryPatch:
+      type: object
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        chart: { $ref: '#/components/schemas/ChartSettings' }
+
+    SavedQuery:
+      type: object
+      required: [id, title, question, sql, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        question:
+          type: string
+          description: Исходный вопрос сотрудника
+        sql: { type: string }
+        interpretation: { $ref: '#/components/schemas/Interpretation' }
+        chart: { $ref: '#/components/schemas/ChartSettings' }
+        sourceRunId:
+          type: string
+          format: uuid
+          description: Запуск, из которого сохранён запрос; отсутствует, если диалог удалён
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    SavedQueryPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SavedQuery' }
+        nextCursor: { type: [string, 'null'] }
+
+    DashboardWidget:
+      type: object
+      required: [savedQueryId, layout]
+      properties:
+        savedQueryId: { type: string, format: uuid }
+        title:
+          type: string
+          maxLength: 120
+          description: Заголовок виджета; по умолчанию — название сохранённого запроса
+        chart:
+          $ref: '#/components/schemas/ChartSettings'
+        layout:
+          type: object
+          description: Положение в сетке из 12 колонок
+          required: [x, y, w, h]
+          properties:
+            x: { type: integer, minimum: 0, maximum: 11 }
+            y: { type: integer, minimum: 0 }
+            w: { type: integer, minimum: 1, maximum: 12 }
+            h: { type: integer, minimum: 1, maximum: 12 }
+
+    DashboardInput:
+      type: object
+      required: [title, widgets]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        widgets:
+          type: array
+          maxItems: 12
+          items: { $ref: '#/components/schemas/DashboardWidget' }
+
+    Dashboard:
+      allOf:
+        - $ref: '#/components/schemas/DashboardInput'
+        - type: object
+          required: [id, version, createdAt, updatedAt]
+          properties:
+            id: { type: string, format: uuid }
+            version: { type: integer, minimum: 1 }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+
+    DashboardSummary:
+      type: object
+      required: [id, title, widgetCount, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        widgetCount: { type: integer, minimum: 0 }
+        updatedAt: { type: string, format: date-time }
 
     Message:
       type: object
@@ -1213,6 +2139,13 @@ components:
         businessName: { type: string }
         description: { type: string }
         domain: { type: string, examples: [HR] }
+        descriptionSource:
+          type: string
+          enum: [manual, llm, dbt]
+          description: Источник описания; заполняется в разделе администрирования
+        hidden:
+          type: boolean
+          description: Таблица скрыта от сотрудников; заполняется в разделе администрирования
 
     TablePage:
       type: object
@@ -1222,6 +2155,17 @@ components:
           type: array
           items: { $ref: '#/components/schemas/TableSummary' }
         nextCursor: { type: [string, 'null'] }
+
+    CatalogDomain:
+      type: object
+      required: [id, name, tableCount]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string, examples: [HR] }
+        tableCount:
+          type: integer
+          minimum: 0
+          description: Число таблиц домена, доступных сотруднику
 
     CatalogColumn:
       type: object
@@ -1246,7 +2190,6 @@ components:
             columns:
               type: array
               items: { $ref: '#/components/schemas/CatalogColumn' }
-            hidden: { type: boolean }
 
     TableMetadataPatch:
       type: object
@@ -1316,6 +2259,55 @@ components:
           items: { $ref: '#/components/schemas/AccessRequest' }
         nextCursor: { type: [string, 'null'] }
 
+    AccessGrant:
+      type: object
+      required: [id, holder, table, maxSensitivity, grantedBy, validUntil]
+      properties:
+        id: { type: integer, format: int64 }
+        holder:
+          type: string
+          description: Логин сотрудника, получившего разрешение
+        table: { $ref: '#/components/schemas/TableSummary' }
+        requestId:
+          type: integer
+          format: int64
+          description: Заявка, по которой выдано разрешение
+        maxSensitivity: { $ref: '#/components/schemas/Sensitivity' }
+        grantedBy: { type: string }
+        validUntil: { type: string, format: date }
+        revokedAt: { type: string, format: date-time }
+
+    AccessGrantPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AccessGrant' }
+        nextCursor: { type: [string, 'null'] }
+
+    UserSummary:
+      type: object
+      required: [login, fullName, blocked]
+      properties:
+        login: { type: string }
+        fullName: { type: string }
+        department: { type: string, examples: [IT] }
+        position: { type: string }
+        grade: { type: integer }
+        blocked: { type: boolean }
+        blockedAt: { type: string, format: date-time }
+        lastLoginAt: { type: string, format: date-time }
+
+    UserPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/UserSummary' }
+        nextCursor: { type: [string, 'null'] }
+
     BlockUserRequest:
       type: object
       required: [reason]
@@ -1361,6 +2353,63 @@ components:
           items: { $ref: '#/components/schemas/AuditEvent' }
         nextCursor: { type: [string, 'null'] }
 
+    UsageAnalytics:
+      type: object
+      required: [from, to, questions, activeUsers, succeeded, refused, failed, cancelled, successRate, processingTime, refusalsByCode, topTables, daily]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        questions:
+          type: integer
+          minimum: 0
+          description: Число запусков, включая повторные выполнения
+        activeUsers: { type: integer, minimum: 0 }
+        succeeded: { type: integer, minimum: 0 }
+        refused: { type: integer, minimum: 0 }
+        failed: { type: integer, minimum: 0 }
+        cancelled: { type: integer, minimum: 0 }
+        successRate:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Доля запусков в статусе `SUCCEEDED`
+        processingTime:
+          type: object
+          description: Время от получения вопроса до результата
+          required: [p50Ms, p95Ms]
+          properties:
+            p50Ms: { type: integer, minimum: 0 }
+            p95Ms: { type: integer, minimum: 0 }
+        refusalsByCode:
+          type: array
+          items:
+            type: object
+            required: [code, count]
+            properties:
+              code: { type: string, enum: [POLICY_VIOLATION, ACCESS_DENIED, NO_DATA] }
+              count: { type: integer, minimum: 0 }
+        topTables:
+          type: array
+          maxItems: 20
+          description: Наиболее востребованные таблицы
+          items:
+            type: object
+            required: [table, count]
+            properties:
+              table: { type: string, examples: [dwh.hr.dim_employee] }
+              count: { type: integer, minimum: 0 }
+        daily:
+          type: array
+          items:
+            type: object
+            required: [date, questions, succeeded, refused, failed]
+            properties:
+              date: { type: string, format: date }
+              questions: { type: integer, minimum: 0 }
+              succeeded: { type: integer, minimum: 0 }
+              refused: { type: integer, minimum: 0 }
+              failed: { type: integer, minimum: 0 }
+
     SubjectRule:
       type: object
       required: [attribute, operator, value]
@@ -1404,3 +2453,143 @@ components:
             version: { type: integer, minimum: 1 }
             updatedBy: { type: string }
             updatedAt: { type: string, format: date-time }
+
+    DataSource:
+      type: object
+      required: [id, name, kind, trinoCatalog, tier, userQueryable, status]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        kind: { type: string, enum: [dwh, postgres, mongodb, s3] }
+        trinoCatalog: { type: string, examples: [dwh] }
+        tier:
+          type: string
+          enum: [mart, operational]
+          description: '`mart` — витрины хранилища; `operational` — система-источник, доступная только процессу загрузки'
+        userQueryable:
+          type: boolean
+          description: Разрешены ли запросы сотрудников к каталогу
+        status: { type: string, enum: [ready, syncing, failed, disabled] }
+        lastSyncedAt: { type: string, format: date-time }
+        schemaCount: { type: integer, minimum: 0 }
+        tableCount: { type: integer, minimum: 0 }
+
+    DataSourceDetail:
+      allOf:
+        - $ref: '#/components/schemas/DataSource'
+        - type: object
+          required: [schemas]
+          properties:
+            schemas:
+              type: array
+              items:
+                type: object
+                required: [name, tables]
+                properties:
+                  name: { type: string, examples: [hr] }
+                  description: { type: string }
+                  tables:
+                    type: array
+                    items: { $ref: '#/components/schemas/TableSummary' }
+
+    Domain:
+      type: object
+      required: [id, name, stewards, tableCount]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string, examples: [HR] }
+        ownerDepartment: { type: string, examples: [HR] }
+        stewards:
+          type: array
+          description: Логины владельцев данных домена
+          items: { type: string }
+        tableCount: { type: integer, minimum: 0 }
+
+    DomainStewardsInput:
+      type: object
+      required: [logins]
+      properties:
+        logins:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          items: { type: string, pattern: '^[a-z0-9._-]{1,64}$' }
+
+    GlossaryTermInput:
+      type: object
+      required: [term, definition]
+      properties:
+        term: { type: string, minLength: 1, maxLength: 100, examples: [текучесть] }
+        synonyms:
+          type: array
+          maxItems: 20
+          items: { type: string, maxLength: 100 }
+        definition: { type: string, minLength: 1, maxLength: 2000 }
+        sqlExpression:
+          type: string
+          maxLength: 2000
+          description: Выражение Trino, которым термин вычисляется
+        columnIds:
+          type: array
+          maxItems: 50
+          description: Колонки, с которыми связан термин
+          items: { type: integer, format: int64 }
+
+    GlossaryTerm:
+      allOf:
+        - $ref: '#/components/schemas/GlossaryTermInput'
+        - type: object
+          required: [id]
+          properties:
+            id: { type: integer, format: int64 }
+
+    GlossaryTermPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/GlossaryTerm' }
+        nextCursor: { type: [string, 'null'] }
+
+    VerifiedQueryStatus:
+      type: string
+      enum: [draft, approved, archived]
+
+    VerifiedQueryInput:
+      type: object
+      required: [question, sql, status]
+      properties:
+        question: { type: string, minLength: 1, maxLength: 2000 }
+        sql: { type: string, minLength: 1, maxLength: 20000 }
+        status:
+          type: string
+          enum: [draft, approved]
+        sourceRunId:
+          type: string
+          format: uuid
+          description: Успешный запуск, на основе которого создан запрос
+
+    VerifiedQuery:
+      type: object
+      required: [id, question, sql, status, tables, author]
+      properties:
+        id: { type: integer, format: int64 }
+        question: { type: string }
+        sql: { type: string }
+        status: { $ref: '#/components/schemas/VerifiedQueryStatus' }
+        tables:
+          type: array
+          description: Таблицы запроса, определённые SQL Guard
+          items: { type: string, examples: [dwh.hr.dim_employee] }
+        author: { type: string }
+        approvedBy: { type: string }
+
+    VerifiedQueryPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/VerifiedQuery' }
+        nextCursor: { type: [string, 'null'] }
