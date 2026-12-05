@@ -1,7 +1,11 @@
 package ru.team1.text2sql.identity.infra.persistence;
 
+import java.nio.charset.StandardCharsets;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -9,7 +13,10 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import ru.team1.text2sql.identity.api.UserAccount;
+import ru.team1.text2sql.identity.api.UserAccountPage;
 import ru.team1.text2sql.identity.api.UserAccounts;
+import ru.team1.text2sql.shared.error.ApiException;
 
 @Repository
 public class JdbcUserAccounts implements UserAccounts {
@@ -70,6 +77,65 @@ public class JdbcUserAccounts implements UserAccounts {
     @Transactional
     public Optional<UUID> unblock(String login) {
         return setBlockedAt(login, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public UserAccountPage search(String query, Boolean blocked, String cursor, int limit) {
+        StringBuilder sql = new StringBuilder(
+                """
+                SELECT login, full_name, department_code, position, grade, blocked_at, last_login_at
+                FROM app.app_user
+                WHERE true
+                """);
+        MapSqlParameterSource params = new MapSqlParameterSource("limit", limit + 1);
+        if (query != null && !query.isBlank()) {
+            sql.append(" AND (login ILIKE :pattern ESCAPE '\\' OR full_name ILIKE :pattern ESCAPE '\\')");
+            params.addValue("pattern", "%" + escapeLike(query.strip()) + "%");
+        }
+        if (blocked != null) {
+            sql.append(blocked ? " AND blocked_at IS NOT NULL" : " AND blocked_at IS NULL");
+        }
+        if (cursor != null && !cursor.isBlank()) {
+            sql.append(" AND login > :after");
+            params.addValue("after", decodeCursor(cursor));
+        }
+        sql.append(" ORDER BY login LIMIT :limit");
+
+        List<UserAccount> rows = jdbc.query(sql.toString(), params, JdbcUserAccounts::toAccount);
+        boolean hasMore = rows.size() > limit;
+        List<UserAccount> page = hasMore ? rows.subList(0, limit) : rows;
+        String nextCursor = hasMore ? encodeCursor(page.get(page.size() - 1).login()) : null;
+        return new UserAccountPage(page, nextCursor);
+    }
+
+    private static UserAccount toAccount(ResultSet rs, int rowNum) throws SQLException {
+        Timestamp blockedAt = rs.getTimestamp("blocked_at");
+        Timestamp lastLoginAt = rs.getTimestamp("last_login_at");
+        return new UserAccount(
+                rs.getString("login"),
+                rs.getString("full_name"),
+                rs.getString("department_code"),
+                rs.getString("position"),
+                rs.getObject("grade", Integer.class),
+                blockedAt == null ? null : blockedAt.toInstant(),
+                lastLoginAt == null ? null : lastLoginAt.toInstant());
+    }
+
+    private static String escapeLike(String value) {
+        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
+    private static String encodeCursor(String login) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(login.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String decodeCursor(String cursor) {
+        try {
+            return new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            throw ApiException.validation("cursor", "недопустимое значение курсора");
+        }
     }
 
     private Optional<UUID> setBlockedAt(String login, Timestamp blockedAt) {

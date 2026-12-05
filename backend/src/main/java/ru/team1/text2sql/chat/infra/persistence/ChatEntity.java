@@ -39,6 +39,10 @@ class ChatEntity {
         return entity;
     }
 
+    void rename(String newTitle) {
+        this.title = newTitle;
+    }
+
     ChatRecord toRecord() {
         return new ChatRecord(id, userId, title, createdAt, updatedAt);
     }

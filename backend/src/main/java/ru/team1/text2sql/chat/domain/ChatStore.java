@@ -16,5 +16,8 @@ public interface ChatStore {
     /** Диалоги от новых к старым, начиная после позиции {@code after}; {@code after} может быть null. */
     List<ChatRecord> findPage(UUID userId, ChatCursor after, int limit);
 
+    /** Меняет название; пустое значение, если диалог не найден или принадлежит другому пользователю. */
+    Optional<ChatRecord> rename(UUID chatId, UUID userId, String title);
+
     boolean deleteOwned(UUID chatId, UUID userId);
 }

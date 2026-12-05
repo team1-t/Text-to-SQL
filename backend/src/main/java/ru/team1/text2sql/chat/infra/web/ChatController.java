@@ -10,6 +10,7 @@ import ru.team1.contract.backend.api.ChatsApi;
 import ru.team1.contract.backend.model.Chat;
 import ru.team1.contract.backend.model.ChatPage;
 import ru.team1.contract.backend.model.CreateChatRequest;
+import ru.team1.contract.backend.model.UpdateChatRequest;
 import ru.team1.text2sql.chat.domain.ChatService;
 import ru.team1.text2sql.identity.api.CurrentUserProvider;
 
@@ -45,6 +46,11 @@ class ChatController implements ChatsApi {
         return ResponseEntity.ok(new ChatPage()
                 .items(slice.items().stream().map(ChatController::toDto).toList())
                 .nextCursor(slice.nextCursor()));
+    }
+
+    @Override
+    public ResponseEntity<Chat> renameChat(UUID chatId, UpdateChatRequest request) {
+        return ResponseEntity.ok(toDto(chats.rename(currentUser.require().id(), chatId, request.getTitle())));
     }
 
     @Override

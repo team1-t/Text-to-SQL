@@ -2,6 +2,7 @@ package ru.team1.text2sql.chat;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -33,6 +34,29 @@ class ChatApiTest extends IntegrationTest {
         mvc.perform(post("/api/v1/chats").with(token("ivanov")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.title").value("Новый диалог"));
+    }
+
+    @Test
+    void renamesOwnChat() throws Exception {
+        String id = createChat("renamer", "{}");
+
+        mvc.perform(patch("/api/v1/chats/{id}", id)
+                        .with(token("renamer"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"  Текучесть по отделам  \"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Текучесть по отделам"));
+        mvc.perform(patch("/api/v1/chats/{id}", id)
+                        .with(token("renamer"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"   \"}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errors[0].field").value("title"));
+        mvc.perform(patch("/api/v1/chats/{id}", id)
+                        .with(token("stranger"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Чужой\"}"))
+                .andExpect(status().isNotFound());
     }
 
     @Test

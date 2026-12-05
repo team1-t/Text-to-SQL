@@ -41,6 +41,13 @@ springdoc:
     enabled: ${SWAGGER_UI_ENABLED:true}
     path: /swagger-ui.html
     url: /openapi/backend-api.yaml
+    # Без верхней панели с полем адреса спецификации: показывается только контракт.
+    layout: BaseLayout
+    # Группы свёрнуты, поиск по группам, ссылки на операции в адресной строке.
+    doc-expansion: none
+    filter: true
+    deep-linking: true
+    display-request-duration: true
     persist-authorization: true
     try-it-out-enabled: true
 

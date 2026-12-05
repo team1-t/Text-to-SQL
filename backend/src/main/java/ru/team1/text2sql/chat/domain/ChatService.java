@@ -50,6 +50,20 @@ public class ChatService {
     }
 
     /**
+     * Переименовывает диалог. Время последнего изменения не меняется: оно отражает активность в диалоге
+     * и определяет порядок списка.
+     */
+    @Transactional
+    public ChatView rename(UUID userId, UUID chatId, String title) {
+        String normalized = title == null ? "" : title.strip();
+        if (normalized.isEmpty()) {
+            throw ApiException.validation("title", "название не может быть пустым");
+        }
+        ChatRecord chat = store.rename(chatId, userId, normalized).orElseThrow(ChatService::notFound);
+        return ChatView.of(chat, activeRuns.activeRunsByChat(List.of(chatId)).get(chatId));
+    }
+
+    /**
      * Удаляет диалог вместе с сообщениями и сведениями о запусках (каскадно в БД). Журнал аудита не изменяется.
      * Отмена активного запуска будет добавлена вместе с оркестратором.
      */

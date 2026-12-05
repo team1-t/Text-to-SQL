@@ -37,6 +37,14 @@ class JpaChatStore implements ChatStore {
     }
 
     @Override
+    public Optional<ChatRecord> rename(UUID chatId, UUID userId, String title) {
+        return repository.findByIdAndUserId(chatId, userId).map(entity -> {
+            entity.rename(title);
+            return entity.toRecord();
+        });
+    }
+
+    @Override
     public boolean deleteOwned(UUID chatId, UUID userId) {
         return repository.deleteOwned(chatId, userId) > 0;
     }

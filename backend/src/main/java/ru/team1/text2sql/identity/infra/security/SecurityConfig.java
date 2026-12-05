@@ -39,15 +39,29 @@ class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(PUBLIC_PATHS).permitAll()
-                        .requestMatchers("/api/v1/admin/users/**", "/api/v1/admin/audit", "/api/v1/admin/policies/**")
+                        .requestMatchers(
+                                "/api/v1/admin/users/**",
+                                "/api/v1/admin/audit",
+                                "/api/v1/admin/analytics/**",
+                                "/api/v1/admin/data-sources/**",
+                                "/api/v1/admin/domains/**",
+                                "/api/v1/admin/policies/**")
                         .hasRole(securityAdmin)
-                        .requestMatchers("/api/v1/admin/tables/**", "/api/v1/admin/columns/**")
+                        .requestMatchers(
+                                "/api/v1/admin/tables/**",
+                                "/api/v1/admin/columns/**",
+                                "/api/v1/admin/glossary/**",
+                                "/api/v1/admin/verified-queries/**")
                         .hasRole(dataSteward)
+                        .requestMatchers("/api/v1/admin/**")
+                        .denyAll()
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/v1/access-requests/*/approve",
                                 "/api/v1/access-requests/*/reject")
                         .hasRole(dataSteward)
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/access-grants/*")
+                        .hasAnyRole(dataSteward, securityAdmin)
                         .requestMatchers("/api/v1/**").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth
