@@ -1,0 +1,15 @@
+# Конфигурация линтера OpenAPI.
+# Запуск из корня репозитория: npx @redocly/cli@2.82.0 lint --config docs/api/redocly.yaml
+extends:
+  - recommended
+rules:
+  # Внутренний проект, лицензия в спецификации не указывается.
+  info-license: off
+apis:
+  backend@v1:
+    root: backend-api.yaml
+  ai-service@v1:
+    root: ai-service-api.yaml
+    rules:
+      # GET /health вызывается без аутентификации и не возвращает ошибок 4xx.
+      operation-4xx-response: off

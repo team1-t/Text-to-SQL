@@ -1,0 +1,502 @@
+openapi: 3.1.0
+info:
+  title: Text-to-SQL AI Service API
+  version: 0.1.0
+  summary: Внутренний API AI-сервиса
+  description: |
+    Контракт Backend ↔ AI-сервис. Черновик вехи М3; после ревью фиксируется как версия 1.0.0.
+
+    Правила:
+    - Вызывает только backend; сервис не публикуется через nginx.
+    - Все операции, кроме `/health`, требуют сервисный токен (`Authorization: Bearer`).
+    - Сервис не хранит состояние между вызовами: всё нужное передаётся в запросе. Индекс метаданных — единственные данные сервиса.
+    - Сервис не обращается к Trino и не получает строк результатов.
+    - Поиск метаданных выполняется только среди таблиц из `scope`, переданного backend.
+    - Имена полей — snake_case.
+    - Тайм-ауты backend: `analyze` — 25 с, `generate` — 25 с, `repair` — 15 с, `index` — 60 с.
+    - Ошибки — Problem Details (RFC 9457) с машинным кодом `code`.
+servers:
+  - url: http://ai-service:8001/v1
+    description: Внутренняя сеть стенда
+  - url: http://127.0.0.1:8001/v1
+    description: Локальная разработка
+security:
+  - serviceToken: []
+tags:
+  - name: pipeline
+    description: Анализ вопроса и формирование SQL
+  - name: index
+    description: Векторный индекс метаданных
+  - name: service
+    description: Служебные операции
+
+paths:
+  /analyze:
+    post:
+      tags: [pipeline]
+      operationId: analyzeQuestion
+      summary: Анализ вопроса
+      description: |
+        Входной фильтр, поиск метаданных в пределах `scope`, выбор таблиц и оценка однозначности.
+        Возвращает решение: формировать SQL, задать уточнение, отказать или сообщить об отсутствии данных.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnalyzeRequest' }
+            example:
+              request_id: 5f0c2a1e-9d3b-4c1a-8e7f-2b6d9a0c4e11
+              question: Сколько сотрудников приняли на работу за последние три месяца?
+              history: []
+              clarifications: []
+              scope:
+                tables: [dwh.hr.dim_employee, dwh.hr.dim_department, dwh.common.dim_date]
+              today: '2026-12-05'
+      responses:
+        '200':
+          description: Решение по вопросу
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalyzeResponse' }
+              example:
+                decision: clarify
+                guardrail: { passed: true }
+                candidate_tables: [dwh.hr.dim_employee]
+                interpretation:
+                  metrics: [{ name: число сотрудников, expression: 'count(DISTINCT employee_id)' }]
+                  dimensions: []
+                  filters: []
+                  period: null
+                clarification:
+                  question: Учитывать дату выхода на работу или дату предложения о работе?
+                  options:
+                    - { id: hire_date, label: Дата выхода на работу }
+                    - { id: offer_date, label: Дата предложения о работе }
+                usage: { model: example-model, tokens_in: 3120, tokens_out: 210, duration_ms: 4800 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /generate:
+    post:
+      tags: [pipeline]
+      operationId: generateSql
+      summary: Формирование SQL
+      description: Формирует SQL в диалекте Trino по вопросу, уточнениям и выбранным таблицам, проверяет соответствие SQL вопросу (самопроверка) и формирует объяснение.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GenerateRequest' }
+      responses:
+        '200':
+          description: SQL и объяснение
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SqlResponse' }
+              example:
+                sql: "SELECT count(DISTINCT employee_id) AS hired FROM dwh.hr.dim_employee WHERE hire_date >= DATE '2026-09-05'"
+                explanation: Рассчитано число сотрудников с датой выхода на работу начиная с 5 сентября 2026 года.
+                used_tables: [dwh.hr.dim_employee]
+                self_check: { passed: true, issues: [] }
+                usage: { model: example-model, tokens_in: 4050, tokens_out: 160, duration_ms: 6200 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /repair:
+    post:
+      tags: [pipeline]
+      operationId: repairSql
+      summary: Исправление SQL по ошибке
+      description: |
+        Исправляет SQL по описанию ошибки. Для ошибок этапа `validate` передаётся текст сообщения Trino;
+        для ошибок этапа `execute` — только код и имя ошибки, без текста, чтобы в модель не попали значения из данных.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RepairRequest' }
+      responses:
+        '200':
+          description: Исправленный SQL
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SqlResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /index:
+    post:
+      tags: [index]
+      operationId: updateIndex
+      summary: Обновление индекса метаданных
+      description: Добавляет, обновляет или удаляет объекты индекса. Backend вызывает после синхронизации каталога и изменения метаданных. Операция идемпотентна по паре (`object_type`, `object_id`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IndexRequest' }
+      responses:
+        '200':
+          description: Индекс обновлён
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IndexResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /health:
+    get:
+      tags: [service]
+      operationId: getHealth
+      summary: Проверка готовности
+      description: Без аутентификации; используется проверкой готовности Docker Compose. Не обращается к языковой модели.
+      security: []
+      responses:
+        '200':
+          description: Сервис готов
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '503':
+          description: Сервис не готов, например недоступна база векторного индекса
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+
+components:
+  securitySchemes:
+    serviceToken:
+      type: http
+      scheme: bearer
+      description: Сервисный токен из Docker secret. В расширенном MVP заменяется токеном client credentials Keycloak.
+
+  responses:
+    Unauthorized:
+      description: Сервисный токен отсутствует или неверен
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    UnprocessableEntity:
+      description: Ошибка валидации запроса
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    BadGateway:
+      description: Языковая модель вернула ответ, который не удалось разобрать (`INVALID_LLM_OUTPUT`)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ServiceUnavailable:
+      description: Языковая модель или индекс недоступны (`LLM_UNAVAILABLE`, `LLM_TIMEOUT`, `INDEX_NOT_READY`)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code:
+          type: string
+          enum:
+            - UNAUTHORIZED
+            - VALIDATION_FAILED
+            - LLM_UNAVAILABLE
+            - LLM_TIMEOUT
+            - INVALID_LLM_OUTPUT
+            - INDEX_NOT_READY
+            - INTERNAL_ERROR
+        request_id: { type: string, format: uuid }
+
+    TableName:
+      type: string
+      description: Полное имя таблицы `каталог.схема.таблица`
+      pattern: '^[a-z0-9_]+\.[a-z0-9_]+\.[a-z0-9_]+$'
+      examples: [dwh.hr.dim_employee]
+
+    Scope:
+      type: object
+      description: Таблицы, доступные сотруднику по политикам. Поиск, выбор таблиц и связанные таблицы ограничены этим перечнем.
+      required: [tables]
+      properties:
+        tables:
+          type: array
+          maxItems: 5000
+          items: { $ref: '#/components/schemas/TableName' }
+
+    HistoryItem:
+      type: object
+      description: Элемент истории диалога. Строки результатов не передаются.
+      required: [role, kind, text]
+      properties:
+        role: { type: string, enum: [user, assistant] }
+        kind: { type: string, enum: [question, clarification, clarification_answer, interpretation, sql, explanation, refusal] }
+        text: { type: string, maxLength: 8000 }
+
+    Clarification:
+      type: object
+      required: [question, answer]
+      properties:
+        question: { type: string }
+        answer: { type: string, maxLength: 500 }
+        option_id: { type: string }
+
+    Interpretation:
+      type: object
+      required: [metrics, dimensions, filters]
+      properties:
+        metrics:
+          type: array
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string }
+              expression: { type: string }
+        dimensions:
+          type: array
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string }
+              column: { type: string }
+        filters:
+          type: array
+          items:
+            type: object
+            required: [column, op, value]
+            properties:
+              column: { type: string }
+              op: { type: string, enum: ['=', '!=', '>', '>=', '<', '<=', in, between, like] }
+              value: { description: Значение или массив значений }
+        period:
+          type: [object, 'null']
+          properties:
+            column: { type: string }
+            from: { type: string, format: date }
+            to: { type: string, format: date }
+
+    Usage:
+      type: object
+      required: [model, tokens_in, tokens_out, duration_ms]
+      properties:
+        model: { type: string }
+        tokens_in: { type: integer, minimum: 0 }
+        tokens_out: { type: integer, minimum: 0 }
+        duration_ms: { type: integer, minimum: 0 }
+
+    AnalyzeRequest:
+      type: object
+      required: [request_id, question, history, clarifications, scope, today]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+          description: Идентификатор запуска; используется в журналах
+        question: { type: string, minLength: 1, maxLength: 2000 }
+        history:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/HistoryItem' }
+        clarifications:
+          type: array
+          maxItems: 2
+          items: { $ref: '#/components/schemas/Clarification' }
+        scope: { $ref: '#/components/schemas/Scope' }
+        today:
+          type: string
+          format: date
+          description: Текущая дата для относительных периодов («за последние три месяца»)
+
+    AnalyzeResponse:
+      type: object
+      required: [decision, guardrail, candidate_tables, usage]
+      properties:
+        decision:
+          type: string
+          enum: [generate, clarify, refuse, no_data]
+          description: |
+            `generate` — вопрос понятен, можно формировать SQL;
+            `clarify` — нужен уточняющий вопрос;
+            `refuse` — вопрос нарушает политику;
+            `no_data` — в области доступа нет подходящих данных.
+        guardrail:
+          type: object
+          required: [passed]
+          properties:
+            passed: { type: boolean }
+            category:
+              type: string
+              enum: [ethics, prompt_injection, data_modification, out_of_scope]
+        candidate_tables:
+          type: array
+          maxItems: 8
+          items: { $ref: '#/components/schemas/TableName' }
+        interpretation: { $ref: '#/components/schemas/Interpretation' }
+        clarification:
+          type: object
+          description: Обязательно при `decision = clarify`
+          required: [question, options]
+          properties:
+            question: { type: string }
+            options:
+              type: array
+              minItems: 2
+              maxItems: 4
+              items:
+                type: object
+                required: [id, label]
+                properties:
+                  id: { type: string, maxLength: 64 }
+                  label: { type: string, maxLength: 200 }
+        refusal:
+          type: object
+          description: Обязательно при `decision = refuse` или `no_data`
+          required: [reason]
+          properties:
+            reason: { type: string }
+        retrieval:
+          type: object
+          description: Сведения для диагностики и замера качества поиска
+          properties:
+            top_score: { type: number }
+            searched_tables: { type: integer }
+        usage: { $ref: '#/components/schemas/Usage' }
+
+    GenerateRequest:
+      type: object
+      required: [request_id, question, history, clarifications, interpretation, tables, scope, today]
+      properties:
+        request_id: { type: string, format: uuid }
+        question: { type: string, minLength: 1, maxLength: 2000 }
+        history:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/HistoryItem' }
+        clarifications:
+          type: array
+          maxItems: 2
+          items: { $ref: '#/components/schemas/Clarification' }
+        interpretation: { $ref: '#/components/schemas/Interpretation' }
+        tables:
+          type: array
+          minItems: 1
+          maxItems: 8
+          description: Таблицы, выбранные на этапе анализа; все должны входить в `scope`
+          items: { $ref: '#/components/schemas/TableName' }
+        scope: { $ref: '#/components/schemas/Scope' }
+        today: { type: string, format: date }
+        row_limit:
+          type: integer
+          default: 1000
+          description: Ограничение строк, которое модель должна учитывать; SQL Guard применяет его независимо
+
+    RepairRequest:
+      type: object
+      required: [request_id, question, interpretation, sql, error, attempt, scope, today]
+      properties:
+        request_id: { type: string, format: uuid }
+        question: { type: string, minLength: 1, maxLength: 2000 }
+        interpretation: { $ref: '#/components/schemas/Interpretation' }
+        sql: { type: string, maxLength: 20000 }
+        error:
+          type: object
+          required: [phase, code]
+          properties:
+            phase:
+              type: string
+              enum: [guard, validate, execute]
+              description: '`guard` — нарушено правило SQL Guard; `validate` — ошибка EXPLAIN (TYPE VALIDATE); `execute` — ошибка выполнения'
+            code:
+              type: string
+              description: Код правила SQL Guard или имя ошибки Trino
+              examples: [COLUMN_NOT_FOUND, DIVISION_BY_ZERO, GUARD_SYSTEM_SCHEMA]
+            message:
+              type: string
+              maxLength: 2000
+              description: Текст сообщения; передаётся только для этапов `guard` и `validate`
+        attempt: { type: integer, minimum: 1, maximum: 2 }
+        scope: { $ref: '#/components/schemas/Scope' }
+        today: { type: string, format: date }
+
+    SqlResponse:
+      type: object
+      required: [sql, explanation, used_tables, self_check, usage]
+      properties:
+        sql: { type: string, maxLength: 20000 }
+        explanation: { type: string, maxLength: 2000 }
+        used_tables:
+          type: array
+          items: { $ref: '#/components/schemas/TableName' }
+        interpretation:
+          $ref: '#/components/schemas/Interpretation'
+        self_check:
+          type: object
+          required: [passed, issues]
+          properties:
+            passed: { type: boolean }
+            issues:
+              type: array
+              items: { type: string }
+        usage: { $ref: '#/components/schemas/Usage' }
+
+    IndexObject:
+      type: object
+      required: [object_type, object_id, operation]
+      properties:
+        object_type: { type: string, enum: [table, column, term, example] }
+        object_id: { type: integer, format: int64 }
+        operation: { type: string, enum: [upsert, delete] }
+        table:
+          $ref: '#/components/schemas/TableName'
+        content:
+          type: string
+          maxLength: 20000
+          description: |
+            Текст для индексации; обязателен при `upsert`. Для таблицы — имя, бизнес-наименование, описание,
+            колонки с типами и описаниями, связи; для проверенного запроса — вопрос и SQL.
+        tables:
+          type: array
+          description: Для проверенного запроса — все использованные таблицы; запрос возвращается только если все они входят в `scope`
+          items: { $ref: '#/components/schemas/TableName' }
+
+    IndexRequest:
+      type: object
+      required: [objects]
+      properties:
+        objects:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: { $ref: '#/components/schemas/IndexObject' }
+
+    IndexResponse:
+      type: object
+      required: [upserted, deleted, embedding_model]
+      properties:
+        upserted: { type: integer, minimum: 0 }
+        deleted: { type: integer, minimum: 0 }
+        embedding_model: { type: string }
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok, degraded, unavailable] }
+        llm_model: { type: string }
+        embedding_model: { type: string }
+        indexed_objects: { type: integer, minimum: 0 }
