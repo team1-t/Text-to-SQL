@@ -48,7 +48,7 @@ erDiagram
         uuid id PK
         uuid chat_id FK
         varchar role "user или assistant"
-        jsonb blocks "text, clarification, interpretation, sql, table_ref, error"
+        jsonb blocks "text, clarification, interpretation, sql, table_ref, refusal, error"
         uuid run_id FK
         timestamptz created_at
     }
@@ -60,7 +60,7 @@ erDiagram
         uuid idempotency_key
         varchar status
         varchar error_code
-        varchar decision "answer, clarify, refuse"
+        varchar decision "generate, clarify, refuse, no_data"
         jsonb interpretation "метрики, измерения, фильтры, период"
         text final_sql
         varchar trino_query_id
@@ -295,7 +295,7 @@ erDiagram
         timestamptz occurred_at
         uuid actor_id FK
         uuid run_id
-        varchar event_type
+        varchar event_type "перечень в схеме AuditEventType"
         varchar outcome "success, denied, failed"
         varchar object_type
         varchar object_id
@@ -309,7 +309,9 @@ erDiagram
 
 - `app_user` хранит копию профиля из токена. Источником атрибутов для решений о доступе является JWT, а не эта таблица; копия используется для аудита и интерфейса. Пароли не хранятся.
 - `app_user.blocked_at` — экстренная блокировка: backend отклоняет запросы заблокированного сотрудника, сотрудник попадает в список блокировок пакета политик.
-- `query_run` хранит состояние запуска, аренду (`lease_owner`, `lease_until`), запрос на отмену и ревизию прав, с которой выполнен запуск. Пара (`user_id`, `idempotency_key`) уникальна.
+- `query_run` хранит состояние запуска, аренду (`lease_owner`, `lease_until`), запрос на отмену и ревизию прав, с которой выполнен запуск. Пара (`user_id`, `idempotency_key`) уникальна. В диалоге допускается не более одного незавершённого запуска.
+- `query_run.decision` хранит решение AI-сервиса по результату анализа вопроса: `generate`, `clarify`, `refuse` или `no_data`. Повторное выполнение (`POST /runs/{runId}/rerun`) создаёт новый запуск с сохранённым SQL без обращения к языковой модели.
+- `audit_event.event_type` принимает значения из схемы `AuditEventType` контракта [backend-api.yaml](../api/backend-api.yaml): `login`, `question_asked`, `sql_executed`, `access_denied`, `export_downloaded`, `policy_changed`, `grant_changed`, `user_blocked`, `metadata_changed`.
 - `run_event` — журнал событий SSE для повтора по `Last-Event-ID`.
 - `run_result` хранит сведения о результате без строк: колонки, число строк, признак усечения, результаты проверок. Строки находятся только в кэше в памяти backend.
 - `message.blocks` содержит типизированные блоки. Блок `table_ref` ссылается на запуск; строки при отображении берутся из кэша или запрашиваются повторно.
@@ -334,6 +336,7 @@ erDiagram
 | Данные | Срок | Механизм |
 |---|---|---|
 | `chat`, `message`, `query_run` и связанные записи | 90 дней с последней активности | ежесуточная задача очистки |
+| Диалог, удалённый сотрудником | сразу | `DELETE /chats/{chatId}` удаляет диалог, сообщения и сведения о запусках; записи `audit_event` сохраняются |
 | `run_event` | 7 дней | ежесуточная задача очистки |
 | `audit_event` | 1 год | удаление секций старше срока |
 | Строки результатов | 15 минут | кэш в памяти |
@@ -346,6 +349,7 @@ erDiagram
 | `chat` | `(user_id, updated_at DESC)` | список диалогов |
 | `query_run` | `(user_id, idempotency_key)`, уникальный | идемпотентность |
 | `query_run` | `(status, lease_until)`, частичный, только незавершённые | захват и восстановление |
+| `query_run` | `(chat_id)`, уникальный, частичный, только незавершённые | не более одного незавершённого запуска в диалоге |
 | `query_run` | `(user_id, started_at DESC)` | история запросов |
 | `run_event` | `(run_id, seq)`, уникальный | повтор событий |
 | `db_table` | `(schema_id, name)`, уникальный | синхронизация каталога |
