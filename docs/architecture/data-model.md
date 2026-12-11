@@ -19,6 +19,11 @@ erDiagram
     query_run ||--o{ generated_sql : "варианты SQL"
     query_run ||--o| run_result : "сведения о результате"
     query_run ||--o{ run_table_usage : "использованные таблицы"
+    app_user ||--o{ saved_query : "сохранённые запросы"
+    query_run |o--o{ saved_query : "источник SQL"
+    app_user ||--o{ dashboard : "дашборды"
+    dashboard ||--o{ dashboard_widget : "виджеты"
+    saved_query ||--o{ dashboard_widget : "данные виджета"
 
     department {
         varchar code PK
@@ -58,6 +63,7 @@ erDiagram
         uuid user_id FK
         uuid question_message_id FK
         uuid idempotency_key
+        varchar request_hash "хэш тела запроса для проверки Idempotency-Key"
         varchar status
         varchar error_code
         varchar decision "generate, clarify, refuse, no_data"
@@ -114,6 +120,34 @@ erDiagram
         uuid run_id PK
         bigint table_id PK
     }
+    saved_query {
+        uuid id PK
+        uuid user_id FK
+        uuid source_run_id FK "null после удаления диалога"
+        varchar title
+        text question
+        text sql_text
+        jsonb interpretation
+        jsonb chart
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    dashboard {
+        uuid id PK
+        uuid user_id FK
+        varchar title
+        integer version
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    dashboard_widget {
+        uuid dashboard_id PK
+        smallint position PK
+        uuid saved_query_id FK
+        varchar title
+        jsonb chart
+        jsonb layout
+    }
 ```
 
 ## 2. Каталог метаданных
@@ -129,7 +163,8 @@ erDiagram
     db_column ||--o{ table_relation : "целевая колонка"
     glossary_term ||--o{ glossary_link : "связи"
     db_column ||--o{ glossary_link : "термины"
-    verified_query }o--o{ db_table : "использует"
+    verified_query ||--o{ verified_query_table : "таблицы"
+    db_table ||--o{ verified_query_table : "в проверенных запросах"
 
     data_source {
         bigint id PK
@@ -206,6 +241,10 @@ erDiagram
         uuid approved_by FK
         varchar status
     }
+    verified_query_table {
+        bigint query_id PK
+        bigint table_id PK
+    }
     metadata_change {
         bigint id PK
         varchar object_type
@@ -272,6 +311,8 @@ erDiagram
         text justification
         varchar status "pending, approved, rejected"
         uuid reviewer_id FK
+        text decision_reason
+        timestamptz created_at
         timestamptz decided_at
     }
     access_grant {
@@ -312,12 +353,14 @@ erDiagram
 - `query_run` хранит состояние запуска, аренду (`lease_owner`, `lease_until`), запрос на отмену и ревизию прав, с которой выполнен запуск. Пара (`user_id`, `idempotency_key`) уникальна. В диалоге допускается не более одного незавершённого запуска.
 - `query_run.decision` хранит решение AI-сервиса по результату анализа вопроса: `generate`, `clarify`, `refuse` или `no_data`. Повторное выполнение (`POST /runs/{runId}/rerun`) создаёт новый запуск с сохранённым SQL без обращения к языковой модели.
 - `audit_event.event_type` принимает значения из схемы `AuditEventType` контракта [backend-api.yaml](../api/backend-api.yaml): `login`, `question_asked`, `sql_executed`, `access_denied`, `export_downloaded`, `policy_changed`, `grant_changed`, `user_blocked`, `metadata_changed`.
+- `query_run.request_hash` — хэш тела запроса: повтор с тем же `Idempotency-Key` и другим телом отклоняется с кодом `IDEMPOTENCY_KEY_REUSED`.
 - `run_event` — журнал событий SSE для повтора по `Last-Event-ID`.
+- `saved_query`, `dashboard` и `dashboard_widget` (расширенный MVP, FR-14) хранят только SQL, интерпретацию и настройки графиков. При открытии дашборда каждый сохранённый запрос выполняется заново с правами просматривающего сотрудника; результаты не сохраняются. `dashboard.version` используется для оптимистической блокировки при изменении.
 - `run_result` хранит сведения о результате без строк: колонки, число строк, признак усечения, результаты проверок. Строки находятся только в кэше в памяти backend.
 - `message.blocks` содержит типизированные блоки. Блок `table_ref` ссылается на запуск; строки при отображении берутся из кэша или запрашиваются повторно.
 - `access_policy` содержит только эффекты `allow` и `deny`; маски и фильтры строк выводятся из `max_sensitivity` и `row_condition_template` по правилам, описанным в документе [Разграничение доступа](access-control.md#семантика-политик).
 - `access_revision` увеличивается при любом изменении политик, разрешений, блокировок и уровней конфиденциальности. Максимальное значение — ревизия пакета политик.
-- Для `audit_event` пользователю БД разрешены только INSERT и SELECT; таблица секционируется по месяцам.
+- Для `audit_event` пользователю БД разрешены только INSERT и SELECT, в том числе в секциях; таблица секционируется по месяцам. Миграция создаёт секции на 24 месяца вперёд и секцию по умолчанию.
 - `db_table.hidden` — сам факт существования таблицы не раскрывается пользователям без доступа.
 
 ## Роли PostgreSQL
@@ -338,6 +381,7 @@ erDiagram
 | `chat`, `message`, `query_run` и связанные записи | 90 дней с последней активности | ежесуточная задача очистки |
 | Диалог, удалённый сотрудником | сразу | `DELETE /chats/{chatId}` удаляет диалог, сообщения и сведения о запусках; записи `audit_event` сохраняются |
 | `run_event` | 7 дней | ежесуточная задача очистки |
+| `saved_query`, `dashboard` | до удаления сотрудником | при удалении диалога `source_run_id` обнуляется, сохранённый SQL остаётся |
 | `audit_event` | 1 год | удаление секций старше срока |
 | Строки результатов | 15 минут | кэш в памяти |
 
@@ -351,6 +395,8 @@ erDiagram
 | `query_run` | `(status, lease_until)`, частичный, только незавершённые | захват и восстановление |
 | `query_run` | `(chat_id)`, уникальный, частичный, только незавершённые | не более одного незавершённого запуска в диалоге |
 | `query_run` | `(user_id, started_at DESC)` | история запросов |
+| `saved_query` | `(user_id, created_at DESC)` | список сохранённых запросов |
+| `dashboard` | `(user_id, updated_at DESC)` | список дашбордов |
 | `run_event` | `(run_id, seq)`, уникальный | повтор событий |
 | `db_table` | `(schema_id, name)`, уникальный | синхронизация каталога |
 | `db_table` | GIN по `to_tsvector(description)` | полнотекстовая часть поиска |
@@ -361,7 +407,7 @@ erDiagram
 ## Миграции
 
 - Используется Flyway с миграциями на SQL; файлы размещаются в `backend/src/main/resources/db/migration`. Миграции выполняются ролью `app_owner`, приложение работает под ролью `app_rw`.
-- `V1__init.sql` создаёт схемы, роли, расширение `vector` и таблицы; последующие миграции содержат по одному логическому изменению.
+- Схемы, роли PostgreSQL и расширение `vector` создаёт скрипт инициализации `deploy/postgres/initdb/01-app.sh`. Таблицы создаются миграциями по областям: `V1` — пользователи и диалоги, `V2` — каталог метаданных, `V3` — запуски, `V4` — доступ, `V5` — аудит, `V6` — сохранённые запросы и дашборды. Последующие миграции содержат по одному логическому изменению.
 - Политики P1–P5 демонстрационного стенда загружаются отдельной миграцией.
 - Схема воспроизводится в чистом окружении командой `docker compose up`, ручные изменения БД не допускаются.
 - Тестовые данные загружаются миграцией в профиле `dev` и не применяются в продуктивном окружении.

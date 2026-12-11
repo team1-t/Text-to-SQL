@@ -1,1 +1,49 @@
-services: {}
+# Локальная инфраструктура для разработки: PostgreSQL (БД приложения) и Keycloak (вход и JWT).
+# Backend и AI-сервис запускаются на машине разработчика (см. README.md).
+# Перед первым запуском: cp .env.example .env
+name: text2sql
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: text2sql
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задайте в .env}
+      DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:?задайте в .env}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?задайте в .env}
+      AI_DB_MIGRATION_PASSWORD: ${AI_DB_MIGRATION_PASSWORD:?задайте в .env}
+      AI_DB_APP_PASSWORD: ${AI_DB_APP_PASSWORD:?задайте в .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d text2sql"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    # Режим разработки: встроенное хранилище, HTTP. Realm с тестовыми пользователями импортируется при первом запуске.
+    command: ["start-dev", "--import-realm", "--health-enabled=true"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?задайте в .env}
+      KC_HOSTNAME: http://127.0.0.1:${KEYCLOAK_PORT:-8180}
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+      - ./deploy/keycloak/text2sql-realm.json:/opt/keycloak/data/import/text2sql-realm.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  postgres-data:
+  keycloak-data:

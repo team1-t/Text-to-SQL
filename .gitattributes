@@ -1,0 +1,2 @@
+# Docker runs PostgreSQL initialization scripts inside Linux containers.
+/deploy/postgres/initdb/*.sh text eol=lf
