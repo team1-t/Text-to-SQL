@@ -30,8 +30,8 @@ public class KeycloakRolesConverter implements Converter<Jwt, Collection<Granted
     }
 
     private static Collection<?> realmRoles(Jwt jwt) {
-        Map<String, Object> realmAccess = jwt.getClaimAsMap("realm_access");
-        if (realmAccess != null && realmAccess.get("roles") instanceof Collection<?> roles) {
+        if (jwt.getClaims().get("realm_access") instanceof Map<?, ?> realmAccess
+                && realmAccess.get("roles") instanceof Collection<?> roles) {
             return roles;
         }
         return List.of();

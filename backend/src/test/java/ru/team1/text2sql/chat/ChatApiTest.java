@@ -9,15 +9,21 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.OffsetDateTime;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import ru.team1.text2sql.IntegrationTest;
 
 class ChatApiTest extends IntegrationTest {
 
     @Autowired
     ObjectMapper objectMapper;
+
+    @Autowired
+    JdbcClient jdbc;
 
     @Test
     void createsAndReadsOwnChat() throws Exception {
@@ -129,6 +135,58 @@ class ChatApiTest extends IntegrationTest {
                         .content("{\"question\":\"Сколько сотрудников в IT?\"}"))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.errors[0].field").value("Idempotency-Key"));
+    }
+
+    @Test
+    void pagesMessageHistoryForTheOwnerAndHidesItFromOtherUsers() throws Exception {
+        String chatId = createChat("history-owner", "{}");
+        addMessage(chatId, "Первое", OffsetDateTime.parse("2026-01-01T10:00:00Z"));
+        addMessage(chatId, "Второе", OffsetDateTime.parse("2026-01-01T10:01:00Z"));
+
+        JsonNode first = read(mvc.perform(get("/api/v1/chats/{id}/messages", chatId)
+                        .param("limit", "1").with(token("history-owner")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].blocks[0].text").value("Первое"))
+                .andReturn().getResponse().getContentAsString());
+        mvc.perform(get("/api/v1/chats/{id}/messages", chatId)
+                        .param("limit", "1").param("cursor", first.get("nextCursor").asText())
+                        .with(token("history-owner")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].blocks[0].text").value("Второе"))
+                .andExpect(jsonPath("$.nextCursor").value(org.hamcrest.Matchers.nullValue()));
+        mvc.perform(get("/api/v1/chats/{id}/messages", chatId).with(token("stranger", "security_admin")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        mvc.perform(get("/api/v1/chats/{id}/messages", UUID.randomUUID()).with(token("history-owner")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void checksQuestionChatOwnershipBeforeOrchestration() throws Exception {
+        String chatId = createChat("question-owner", "{}");
+        mvc.perform(post("/api/v1/chats/{id}/messages", chatId)
+                        .with(token("stranger"))
+                        .header("Idempotency-Key", UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Сколько сотрудников в IT?\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    private void addMessage(String chatId, String text, OffsetDateTime time) {
+        var blocks = objectMapper.createArrayNode();
+        blocks.addObject().put("type", "text").put("text", text);
+        jdbc.sql("""
+                INSERT INTO app.message (id, chat_id, role, blocks, created_at)
+                VALUES (:id, :chatId, 'user', CAST(:blocks AS jsonb), :createdAt)
+                """)
+                .param("id", UUID.randomUUID())
+                .param("chatId", UUID.fromString(chatId))
+                .param("blocks", blocks.toString())
+                .param("createdAt", time)
+                .update();
     }
 
     private String createChat(String login, String body) throws Exception {

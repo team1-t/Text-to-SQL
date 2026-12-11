@@ -8,16 +8,16 @@ import java.util.UUID;
 import ru.team1.text2sql.shared.error.ApiException;
 
 /**
- * Позиция в списке диалогов: время последнего изменения и идентификатор последнего элемента страницы.
+ * Позиция в списке диалогов или сообщений по времени и идентификатору последнего элемента страницы.
  */
-public record ChatCursor(Instant updatedAt, UUID id) {
+public record ChatCursor(Instant timestamp, UUID id) {
 
     public static ChatCursor after(ChatRecord chat) {
         return new ChatCursor(chat.updatedAt(), chat.id());
     }
 
     public String encode() {
-        long micros = ChronoUnit.MICROS.between(Instant.EPOCH, updatedAt);
+        long micros = ChronoUnit.MICROS.between(Instant.EPOCH, timestamp);
         String raw = micros + ":" + id;
         return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
     }

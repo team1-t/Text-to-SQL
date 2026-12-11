@@ -32,7 +32,7 @@ class JpaChatStore implements ChatStore {
     public List<ChatRecord> findPage(UUID userId, ChatCursor after, int limit) {
         List<ChatEntity> rows = after == null
                 ? repository.findByUserIdOrderByUpdatedAtDescIdDesc(userId, Limit.of(limit))
-                : repository.findPageAfter(userId, after.updatedAt(), after.id(), Limit.of(limit));
+                : repository.findPageAfter(userId, after.timestamp(), after.id(), Limit.of(limit));
         return rows.stream().map(ChatEntity::toRecord).toList();
     }
 

@@ -17,10 +17,12 @@ public class ChatService {
 
     private final ChatStore store;
     private final ActiveRuns activeRuns;
+    private final MessageStore messages;
 
-    ChatService(ChatStore store, ActiveRuns activeRuns) {
+    ChatService(ChatStore store, ActiveRuns activeRuns, MessageStore messages) {
         this.store = store;
         this.activeRuns = activeRuns;
+        this.messages = messages;
     }
 
     @Transactional
@@ -33,8 +35,25 @@ public class ChatService {
 
     @Transactional(readOnly = true)
     public ChatView get(UUID userId, UUID chatId) {
-        ChatRecord chat = store.findOwned(chatId, userId).orElseThrow(ChatService::notFound);
+        ChatRecord chat = ownedChat(userId, chatId);
         return ChatView.of(chat, activeRuns.activeRunsByChat(List.of(chatId)).get(chatId));
+    }
+
+    @Transactional(readOnly = true)
+    public void checkOwner(UUID userId, UUID chatId) {
+        ownedChat(userId, chatId);
+    }
+
+    @Transactional(readOnly = true)
+    public MessageSlice history(UUID userId, UUID chatId, int limit, String cursor) {
+        ownedChat(userId, chatId);
+        ChatCursor after = cursor == null || cursor.isBlank() ? null : ChatCursor.decode(cursor);
+        List<MessageStore.Message> rows = messages.findOwnedPage(chatId, userId, after, limit + 1);
+        if (rows.size() <= limit) {
+            return new MessageSlice(rows, null);
+        }
+        MessageStore.Message last = rows.get(limit - 1);
+        return new MessageSlice(rows.subList(0, limit), new ChatCursor(last.createdAt(), last.id()).encode());
     }
 
     @Transactional(readOnly = true)
@@ -78,6 +97,10 @@ public class ChatService {
         return ApiException.notFound("Диалог не найден");
     }
 
+    private ChatRecord ownedChat(UUID userId, UUID chatId) {
+        return store.findOwned(chatId, userId).orElseThrow(ChatService::notFound);
+    }
+
     public record ChatView(UUID id, String title, Instant createdAt, Instant updatedAt, UUID activeRunId) {
         static ChatView of(ChatRecord chat, UUID activeRunId) {
             return new ChatView(chat.id(), chat.title(), chat.createdAt(), chat.updatedAt(), activeRunId);
@@ -85,4 +108,6 @@ public class ChatService {
     }
 
     public record ChatSlice(List<ChatView> items, String nextCursor) {}
+
+    public record MessageSlice(List<MessageStore.Message> items, String nextCursor) {}
 }

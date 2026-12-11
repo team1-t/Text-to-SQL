@@ -44,7 +44,7 @@ class CurrentUserFilter extends OncePerRequestFilter {
                 profile = TokenProfile.from(token.getToken());
             } catch (TokenProfile.InvalidTokenProfileException e) {
                 SecurityContextHolder.clearContext();
-                problems.write(response, Problems.of(HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHENTICATED, e.getMessage()));
+                problems.invalidToken(response, e.getMessage());
                 return;
             }
             SyncedUser synced = accounts.sync(profile);

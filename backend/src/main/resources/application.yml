@@ -30,6 +30,7 @@ spring:
       resourceserver:
         jwt:
           issuer-uri: ${KEYCLOAK_ISSUER_URI:http://127.0.0.1:8180/realms/text2sql}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:}
           audiences: text2sql-api
 
 server:
@@ -40,7 +41,11 @@ springdoc:
   swagger-ui:
     enabled: ${SWAGGER_UI_ENABLED:true}
     path: /swagger-ui.html
-    url: /openapi/backend-api.yaml
+    url: /openapi/swagger.json
+    oauth:
+      client-id: text2sql-web
+      scopes: openid
+      use-pkce-with-authorization-code-grant: true
     # Без верхней панели с полем адреса спецификации: показывается только контракт.
     layout: BaseLayout
     # Группы свёрнуты, поиск по группам, ссылки на операции в адресной строке.

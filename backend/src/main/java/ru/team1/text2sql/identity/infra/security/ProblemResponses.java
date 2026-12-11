@@ -37,6 +37,11 @@ class ProblemResponses implements AuthenticationEntryPoint, AccessDeniedHandler 
                 HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHENTICATED, "Токен отсутствует, недействителен или истёк"));
     }
 
+    void invalidToken(HttpServletResponse response, String detail) throws IOException {
+        response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer error=\"invalid_token\"");
+        write(response, Problems.of(HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHENTICATED, detail));
+    }
+
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException exception)
             throws IOException {
