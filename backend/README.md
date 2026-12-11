@@ -10,12 +10,19 @@ docker compose -f backend/compose.yaml up --build -d
 - Издатель JWT — `http://localhost:8180/realms/text2sql`.
 - OIDC-клиент `text2sql-web` использует Authorization Code + PKCE (S256).
   Разрешены локальный адрес клиента `http://localhost:5173` и точный callback Swagger UI.
+- Клиент `text2sql-web` использует тему входа `text2sql`. Если realm был импортирован
+  раньше, в консоли Keycloak открой **Clients → text2sql-web → Settings** и выбери
+  `text2sql` в поле **Login theme**. Новый стенд получает эту настройку из импорта.
 - Для вызова API передавай access token с аудиторией `text2sql-api`
   в заголовке `Authorization: Bearer <token>`.
 
 Realm импортирует тестовые учётки `employee-a`, `employee-b`, `data-steward` и
 `security-admin`. Их пароль указан в [конфигурации тестового realm](docker/keycloak/text2sql-realm.json).
 Эти учётки предназначены для локального стенда.
+
+При первом входе Keycloak попросит привязать приложение-аутентификатор по QR-коду
+и ввести код из приложения. При последующих входах после пароля нужен текущий
+шестизначный код. Привязка сохраняется в томе `keycloak-data`.
 
 Чтобы вызвать защищённую операцию в Swagger UI, нажми **Authorize**, выбери
 `openid` и войди в Keycloak тестовой учёткой. Затем открой нужную операцию и

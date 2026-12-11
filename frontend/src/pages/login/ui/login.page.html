@@ -1,0 +1,42 @@
+<app-auth-layout
+  title="Вход"
+  mobileTitle="Корпоративный вход"
+  description="Введите логин и пароль рабочей учётной записи."
+>
+  <button header-action tuiButton type="button" size="m" appearance="secondary" class="cancel">
+    Отменить
+  </button>
+
+  <div class="credentials">
+    <div class="field">
+      <label for="username">Логин</label>
+      <tui-textfield tuiTextfieldAppearance="app-field" [tuiTextfieldCleaner]="false">
+        <input
+          id="username"
+          tuiInput
+          type="text"
+          autocomplete="username"
+          autocapitalize="none"
+          spellcheck="false"
+          placeholder="Корпоративный логин"
+        />
+      </tui-textfield>
+    </div>
+
+    <div class="field">
+      <label for="password">Пароль</label>
+      <tui-textfield tuiTextfieldAppearance="app-field" [tuiTextfieldCleaner]="false">
+        <input
+          id="password"
+          tuiInput
+          type="password"
+          autocomplete="current-password"
+          placeholder="Введите пароль"
+        />
+        <tui-icon tuiPassword />
+      </tui-textfield>
+    </div>
+
+    <button tuiButton type="button" class="app-accent-button submit">Продолжить</button>
+  </div>
+</app-auth-layout>

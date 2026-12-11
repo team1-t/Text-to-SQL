@@ -2,6 +2,41 @@
 
 This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.3.0.
 
+## Структура фронтенда
+
+```text
+src/
+  app/                 # корневой компонент и провайдеры Angular
+    auth/              # интеграция с Keycloak и состояние сессии
+    router/            # маршруты приложения
+  pages/
+    chat/ui/           # компоненты страницы чата
+  widgets/             # крупные блоки интерфейса из компонентов нижних слоёв
+  features/            # пользовательские действия, например отправка сообщения
+  entities/            # бизнес-сущности, например чат и сообщение
+  shared/
+    api/generated/     # Angular-сервисы и типы, генерируемые Orval
+    ui/                # общие UI-компоненты без привязки к страницам
+```
+
+Слой может импортировать код из любого слоя ниже себя в порядке
+`app → pages → widgets → features → entities → shared`.
+Слайсы внутри `widgets`, `features` и `entities` добавляются по мере реализации.
+
+## Генерация клиента API
+
+Запусти бэкенд по [инструкции](../backend/README.md), затем выполни из папки `frontend`:
+
+```bash
+npm run api:generate
+```
+
+Команда выгружает OpenAPI из `http://localhost:8081/v3/api-docs.yaml` в
+`docs/api/backend.openapi.yaml` и генерирует в `src/shared/api/generated/backend.ts`
+типы, функции запросов на Angular `HttpClient`, запросы и мутации TanStack Query.
+Адрес Swagger можно переопределить переменной `OPENAPI_URL`.
+При запуске через `ng serve` запросы к `/api/**` проксируются на `http://localhost:8081`.
+
 ## Development server
 
 To start a local development server, run:
@@ -10,7 +45,7 @@ To start a local development server, run:
 ng serve
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+Once the server is running, open `http://localhost:5173/`. Keycloak serves the corporate sign-in page when a session is needed. After sign-in, the application opens `/chat`.
 
 ## Code scaffolding
 

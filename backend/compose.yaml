@@ -20,7 +20,10 @@ services:
         condition: service_started
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2
+    build:
+      context: ./docker/keycloak
+      additional_contexts:
+        frontend_styles: ../frontend/src/shared/ui
     command: ["start-dev", "--import-realm"]
     environment:
       KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8180}

@@ -1,0 +1,37 @@
+<app-auth-layout
+  variant="verification"
+  title="Код подтверждения"
+  description="Введите 6 цифр из приложения-аутентификатора."
+  mobileDescription="Введите 6 цифр из приложения&#10;для двухфакторной аутентификации."
+>
+  <button
+    header-action
+    tuiIconButton
+    type="button"
+    iconStart="@tui.x"
+    appearance="secondary"
+    size="m"
+    class="close"
+    aria-label="Закрыть подтверждение"
+  ></button>
+
+  <div class="verification-form">
+    <tui-textfield class="code" tuiTextfieldAppearance="app-field" [tuiTextfieldCleaner]="false">
+      <input
+        tuiInputPin
+        tuiAutoFocus
+        type="text"
+        inputmode="numeric"
+        autocomplete="one-time-code"
+        maxlength="6"
+        aria-label="Одноразовый код"
+        aria-describedby="auth-description"
+        [formControl]="code"
+      />
+    </tui-textfield>
+
+    <button tuiButton type="button" appearance="flat" size="s" class="other-account">
+      Другой аккаунт
+    </button>
+  </div>
+</app-auth-layout>

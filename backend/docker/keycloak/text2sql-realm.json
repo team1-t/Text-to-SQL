@@ -4,6 +4,38 @@
   "registrationAllowed": false,
   "sslRequired": "external",
   "accessTokenLifespan": 300,
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyInitialCounter": 0,
+  "otpPolicyDigits": 6,
+  "otpPolicyLookAheadWindow": 1,
+  "otpPolicyPeriod": 30,
+  "otpPolicyCodeReusable": false,
+  "browserFlow": "text2sql-browser",
+  "authenticationFlows": [
+    {
+      "alias": "text2sql-browser",
+      "description": "Reuse an SSO session or verify the password and authenticator code.",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "auth-cookie", "requirement": "ALTERNATIVE", "priority": 10 },
+        { "flowAlias": "text2sql-forms", "authenticatorFlow": true, "requirement": "ALTERNATIVE", "priority": 20 }
+      ]
+    },
+    {
+      "alias": "text2sql-forms",
+      "description": "Require a password and a six-digit TOTP code.",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        { "authenticator": "auth-username-password-form", "requirement": "REQUIRED", "priority": 10 },
+        { "authenticator": "auth-otp-form", "requirement": "REQUIRED", "priority": 20 }
+      ]
+    }
+  ],
   "roles": {
     "realm": [
       {
@@ -35,7 +67,8 @@
         "${SWAGGER_LOOPBACK_ORIGIN}"
       ],
       "attributes": {
-        "pkce.code.challenge.method": "S256"
+        "pkce.code.challenge.method": "S256",
+        "login_theme": "text2sql"
       },
       "protocolMappers": [
         {

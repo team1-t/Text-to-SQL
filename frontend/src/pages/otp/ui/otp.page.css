@@ -1,0 +1,45 @@
+.close {
+  --tui-height-m: 40px;
+  --tui-radius-m: 999px;
+  --tui-background-neutral-1: #e7eaee;
+  color: #454b55;
+}
+
+.verification-form {
+  display: grid;
+  inline-size: min(100%, 314px);
+  margin: 17px auto 0;
+}
+
+tui-textfield.code {
+  --app-control-background: var(--app-neutral);
+  --tui-height-l: 54px;
+  --tui-radius-l: 9px;
+  --tui-text-primary: var(--app-text);
+  gap: 6px;
+  background: transparent;
+  outline: none;
+}
+
+button[tuiButton].other-account {
+  --tui-height-s: 30px;
+  --tui-text-action: var(--app-link);
+  justify-self: center;
+  margin-block-start: 9px;
+  color: var(--app-link);
+  font: 600 14px / 1.25 var(--app-font);
+}
+
+@media (max-width: 600px) {
+  .verification-form {
+    inline-size: min(100%, 268px);
+    margin-block-start: 11px;
+  }
+
+  tui-textfield.code {
+    --app-control-focus-background: #fffbe5;
+    --app-control-focus-color: #896a00;
+    --tui-height-l: 50px;
+    gap: 4px;
+  }
+}
