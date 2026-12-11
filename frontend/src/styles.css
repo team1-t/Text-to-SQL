@@ -1,3 +1,8 @@
+@import '@fontsource-variable/inter';
+@import './shared/ui/theme.css';
+@import './shared/ui/auth-layout.css';
+@import './shared/ui/auth-credentials.css';
+
 *,
 *::before,
 *::after {

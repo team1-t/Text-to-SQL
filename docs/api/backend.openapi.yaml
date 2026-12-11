@@ -1,0 +1,134 @@
+openapi: 3.1.0
+info:
+  title: OpenAPI definition
+  version: v0
+servers:
+- url: http://localhost:8081
+  description: Generated server url
+security:
+- keycloak:
+  - openid
+paths:
+  /api/v1/chats:
+    get:
+      tags:
+      - chat-controller
+      summary: Получить список своих чатов
+      description: "Возвращает только чаты текущего пользователя, начиная с послед\
+        них обновлённых."
+      operationId: list
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatResponse"
+    post:
+      tags:
+      - chat-controller
+      summary: Создать чат
+      description: "Создаёт новый чат для текущего пользователя. Если название не\
+        \ указано, присваивает название «Новый чат»."
+      operationId: create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateChatRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ChatResponse"
+  /api/v1/admin/users/{login}/block:
+    post:
+      tags:
+      - user-admin-controller
+      summary: Заблокировать пользователя
+      description: Блокирует локальный профиль пользователя по логину. Операция доступна
+        только администратору информационной безопасности.
+      operationId: block
+      parameters:
+      - name: login
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: No Content
+  /api/v1/chats/{chatId}/messages:
+    get:
+      tags:
+      - chat-controller
+      summary: Получить историю чата
+      description: Возвращает сообщения чата в хронологическом порядке. Для чужого
+        или отсутствующего чата возвращает 404.
+      operationId: history
+      parameters:
+      - name: chatId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatMessageResponse"
+components:
+  schemas:
+    CreateChatRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 200
+          minLength: 0
+    ChatResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ChatMessageResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        role:
+          type: string
+        blocks:
+          $ref: "#/components/schemas/JsonNode"
+        createdAt:
+          type: string
+          format: date-time
+    JsonNode: {}
+  securitySchemes:
+    keycloak:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: http://localhost:8180/realms/text2sql/protocol/openid-connect/auth
+          tokenUrl: http://localhost:8180/realms/text2sql/protocol/openid-connect/token
+          scopes:
+            openid: Вход через Keycloak

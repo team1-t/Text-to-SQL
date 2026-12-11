@@ -1,0 +1,35 @@
+.field tui-textfield {
+  --tui-height-l: 54px;
+  --tui-padding-l: 15px;
+  --tui-radius-l: 11px;
+  --tui-text-primary: var(--app-text);
+  --tui-text-secondary: var(--app-placeholder);
+  --tui-text-tertiary: var(--app-placeholder);
+  --tui-typography-ui-m: 400 15px / 1.25 var(--app-font);
+}
+
+.field tui-icon {
+  --tui-icon-size: 20px;
+  color: var(--app-text-muted);
+}
+
+.submit {
+  --tui-height-l: 56px;
+  --tui-radius-l: 12px;
+}
+
+.cancel {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  button[tuiButton].cancel {
+    --tui-height-m: 40px;
+    --tui-radius-m: 12px;
+    --tui-background-neutral-1: var(--app-neutral);
+    display: inline-flex;
+    padding-inline: 9px;
+    color: var(--app-text);
+    font: 600 15px / 1.2 var(--app-font);
+  }
+}

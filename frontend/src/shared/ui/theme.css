@@ -1,0 +1,57 @@
+:root {
+  --app-font: 'Inter Variable', Inter, Arial, sans-serif;
+  --app-canvas: #f6f7f8;
+  --app-surface: #fff;
+  --app-border: #e1e4e9;
+  --app-field: #f1f3f5;
+  --app-neutral: #eff1f4;
+  --app-text: #17181c;
+  --app-text-muted: #575d68;
+  --app-placeholder: #616a76;
+  --app-accent: #ffdd2d;
+  --app-accent-hover: #f5d01a;
+  --app-accent-pressed: #eac516;
+  --app-link: #315fb0;
+}
+
+.app-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--app-text);
+  font: 700 20px / 1.25 var(--app-font);
+  letter-spacing: -0.45px;
+}
+
+.app-brand-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: 11px;
+  background: var(--app-accent);
+}
+
+.app-brand-mark tui-icon {
+  --tui-icon-size: 20px;
+}
+
+button[tuiButton].app-accent-button {
+  --tui-background-accent-1: var(--app-accent);
+  --tui-background-accent-1-hover: var(--app-accent-hover);
+  --tui-background-accent-1-pressed: var(--app-accent-pressed);
+  --tui-text-primary-on-accent-1: var(--app-text);
+  font: 600 15px / 1.2 var(--app-font);
+}
+
+[tuiAppearance][data-appearance='app-field'] {
+  background-color: var(--app-control-background, var(--app-field));
+  outline: 1.5px solid transparent;
+  outline-offset: -1.5px;
+}
+
+[tuiAppearance][data-appearance='app-field']:is([data-focus='true'], :focus-visible) {
+  background-color: var(--app-control-focus-background, var(--app-surface));
+  outline-color: var(--app-control-focus-color, var(--app-text));
+}

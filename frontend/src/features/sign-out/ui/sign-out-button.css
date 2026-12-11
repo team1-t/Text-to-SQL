@@ -1,0 +1,30 @@
+:host {
+  position: relative;
+  display: inline-flex;
+}
+
+button[tuiButton] {
+  --tui-radius-m: 12px;
+  --tui-icon-size: 17px;
+  --tui-border-normal: var(--app-border);
+  --tui-border-hover: #aeb6c1;
+  --tui-text-action: var(--app-text);
+  --tui-background-neutral-1: var(--app-field);
+  padding-inline: 14px;
+  font: 600 14px / 1.25 var(--app-font);
+}
+
+.error {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(100% + 10px);
+  inset-inline-end: 0;
+  inline-size: max-content;
+  max-inline-size: min(250px, 85vw);
+  padding: 10px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  background: var(--app-surface);
+  color: #a12e36;
+  font-size: 13px;
+}

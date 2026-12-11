@@ -1,0 +1,56 @@
+name: text2sql-backend
+
+services:
+  backend:
+    build: .
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8081}:8080"
+    environment:
+      AUTH_ISSUER_URI: http://localhost:${KEYCLOAK_PORT:-8180}/realms/text2sql
+      AUTH_JWK_SET_URI: http://keycloak:8080/realms/text2sql/protocol/openid-connect/certs
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/text2sql
+      SPRING_DATASOURCE_USERNAME: app_rw
+      SPRING_DATASOURCE_PASSWORD: ${APP_RW_PASSWORD:-text2sql-app-dev}
+      SPRING_FLYWAY_USER: app_owner
+      SPRING_FLYWAY_PASSWORD: ${APP_OWNER_PASSWORD:-text2sql-owner-dev}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+
+  keycloak:
+    build:
+      context: ./docker/keycloak
+      additional_contexts:
+        frontend_styles: ../frontend/src/shared/ui
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8180}
+      SWAGGER_LOCALHOST_ORIGIN: http://localhost:${BACKEND_PORT:-8081}
+      SWAGGER_LOOPBACK_ORIGIN: http://127.0.0.1:${BACKEND_PORT:-8081}
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"
+    volumes:
+      - ./docker/keycloak/text2sql-realm.json:/opt/keycloak/data/import/text2sql-realm.json:ro
+      - keycloak-data:/opt/keycloak/data
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: text2sql
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-text2sql-postgres-dev}
+      APP_OWNER_PASSWORD: ${APP_OWNER_PASSWORD:-text2sql-owner-dev}
+      APP_RW_PASSWORD: ${APP_RW_PASSWORD:-text2sql-app-dev}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "text2sql"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - postgres-data:/var/lib/postgresql/data
+
+volumes:
+  keycloak-data:
+  postgres-data:
