@@ -1,0 +1,67 @@
+spring:
+  application:
+    name: text2sql-backend
+  config:
+    # Локальная разработка: переменные из .env в корне репозитория (./gradlew bootRun из каталога backend).
+    import: optional:file:../.env[.properties]
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:5433/text2sql}
+    # Приложение работает под ролью app_rw: только DML в схеме app, для audit_event — только INSERT и SELECT.
+    username: ${DB_APP_USER:app_rw}
+    password: ${DB_APP_PASSWORD:}
+  flyway:
+    # Миграции выполняются ролью app_owner — владельцем схемы app.
+    user: ${DB_MIGRATION_USER:app_owner}
+    password: ${DB_MIGRATION_PASSWORD:}
+    schemas: app
+    default-schema: app
+    create-schemas: false
+    placeholders:
+      app_rw_role: ${DB_APP_USER:app_rw}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: app
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://127.0.0.1:8180/realms/text2sql}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:}
+          audiences: text2sql-api
+
+server:
+  port: ${BACKEND_PORT:8000}
+
+springdoc:
+  # Swagger UI показывает контракт docs/api/backend-api.yaml, а не описание, построенное по коду.
+  swagger-ui:
+    enabled: ${SWAGGER_UI_ENABLED:true}
+    path: /swagger-ui.html
+    url: /openapi/swagger.json
+    oauth:
+      client-id: text2sql-web
+      scopes: openid
+      use-pkce-with-authorization-code-grant: true
+    # Без верхней панели с полем адреса спецификации: показывается только контракт.
+    layout: BaseLayout
+    # Группы свёрнуты, поиск по группам, ссылки на операции в адресной строке.
+    doc-expansion: none
+    filter: true
+    deep-linking: true
+    display-request-duration: true
+    persist-authorization: true
+    try-it-out-enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
