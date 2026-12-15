@@ -10,9 +10,9 @@
 | `ai-service/` | FastAPI; модели Pydantic генерируются из контракта |
 | `frontend/` | Angular |
 | `docs/` | требования, архитектура, ADR, контракты API (`docs/api/`) |
-| `deploy/` | конфигурация локального окружения: инициализация PostgreSQL, realm Keycloak |
+| `deploy/` | конфигурация локального окружения: инициализация PostgreSQL, витрины DWH, realm Keycloak |
 | `scripts/` | вспомогательные скрипты |
-| `compose.yaml` | локальная инфраструктура: PostgreSQL и Keycloak |
+| `compose.yaml` | локальная инфраструктура: PostgreSQL, DWH и Keycloak |
 
 ## Требования
 
@@ -32,6 +32,8 @@
    ```bash
    docker compose up -d --wait
    ```
+
+   Если `.env` создан раньше, добавьте в него параметры `DWH_*` из `.env.example`.
 
 2. Backend — миграции Flyway применяются при старте:
 
@@ -62,8 +64,36 @@
 | Frontend | `127.0.0.1:5173` (`FRONTEND_PORT`) |
 | Keycloak | `127.0.0.1:8180` (`KEYCLOAK_PORT`), консоль администратора `/admin` |
 | PostgreSQL | `127.0.0.1:5433` (`POSTGRES_PORT`) |
+| DWH | `127.0.0.1:5434` (`DWH_PORT`), база `dwh` |
 
 Порт 8080 оставлен для Trino.
+
+## Витрины DWH
+
+При первом запуске контейнер `dwh` создаёт витрину `hr.dim_employee` и загружает 3 000 синтетических сотрудников 12 подразделений. Тестовые пользователи Keycloak есть среди сотрудников. Скрипты — `deploy/dwh/initdb/`, описание модели — [Платформа данных](docs/architecture/data-platform.md).
+
+| Роль | Права | Пароль в `.env` |
+|---|---|---|
+| `dwh_reader` | только SELECT | `DWH_READER_PASSWORD` |
+| `dwh_writer` | создание и загрузка витрин | `DWH_WRITER_PASSWORD` |
+
+Численность подразделений, качество данных и права проверяет скрипт:
+
+```bash
+scripts/check-dwh.sh
+```
+
+Повторная загрузка данных:
+
+```bash
+docker compose exec dwh psql -U postgres -d dwh -f /docker-entrypoint-initdb.d/03-hr-dim-employee-load.sql
+```
+
+Скрипты создания ролей и таблиц выполняются только на пустом томе. После их изменения пересоздайте DWH, данные приложения и Keycloak при этом сохраняются:
+
+```bash
+docker compose rm -sf dwh && docker volume rm text2sql_dwh-data && docker compose up -d --wait dwh
+```
 
 ## Проверки
 
@@ -77,6 +107,10 @@ cd ai-service && uv run ruff check . && uv run pytest
 
 ```bash
 npx @redocly/cli@2.82.0 lint --config docs/api/redocly.yaml
+```
+
+```bash
+docker compose up -d --wait dwh && scripts/check-dwh.sh
 ```
 
 Те же проверки выполняет CI (`.github/workflows/ci.yml`) для каждого Pull Request в `develop` и `main`.
