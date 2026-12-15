@@ -48,6 +48,21 @@ jobs:
           path: backend/build/reports/tests/test
           retention-days: 7
 
+  dwh:
+    name: DWH
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Запуск DWH и загрузка витрин
+        run: |
+          cp .env.example .env
+          docker compose up -d --wait dwh
+      - name: Проверка витрин
+        run: scripts/check-dwh.sh
+      - name: Журнал DWH
+        if: failure()
+        run: docker compose logs dwh
+
   ai-service:
     name: AI-сервис
     runs-on: ubuntu-latest
