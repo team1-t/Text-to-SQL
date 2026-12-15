@@ -1,4 +1,4 @@
-# Локальная инфраструктура для разработки: PostgreSQL (БД приложения) и Keycloak (вход и JWT).
+# Локальная инфраструктура для разработки: PostgreSQL (БД приложения), DWH (витрины) и Keycloak (вход и JWT).
 # Backend и AI-сервис запускаются на машине разработчика (см. README.md).
 # Перед первым запуском: cp .env.example .env
 name: text2sql
@@ -25,6 +25,26 @@ services:
       timeout: 3s
       retries: 20
 
+  dwh:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: dwh
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DWH_POSTGRES_PASSWORD:?задайте в .env}
+      DWH_WRITER_PASSWORD: ${DWH_WRITER_PASSWORD:?задайте в .env}
+      DWH_READER_PASSWORD: ${DWH_READER_PASSWORD:?задайте в .env}
+    ports:
+      - "127.0.0.1:${DWH_PORT:-5434}:5432"
+    volumes:
+      - dwh-data:/var/lib/postgresql/data
+      - ./deploy/dwh/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Проверка по TCP: во время загрузки витрин сервер отвечает только через сокет и ещё не готов.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d dwh"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
     # Режим разработки: встроенное хранилище, HTTP. Realm с тестовыми пользователями импортируется при первом запуске.
@@ -46,4 +66,5 @@ services:
 
 volumes:
   postgres-data:
+  dwh-data:
   keycloak-data:
