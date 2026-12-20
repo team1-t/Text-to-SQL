@@ -30,10 +30,12 @@
    ```
 
    ```bash
-   docker compose up -d --wait
+   docker compose up -d --build --wait
    ```
 
    Если `.env` создан раньше, добавьте в него параметры `DWH_*` из `.env.example`.
+
+   Keycloak импортирует realm только при первом запуске. Если у вас уже есть окружение без двухфакторного входа, остановите его командой `docker compose stop` и запустите вместо команды выше `docker compose -p text2sql-auth up -d --build --wait`. Отдельный проект создаст чистые тома для Keycloak и обеих БД, сохранив прежние данные. Для управления этим окружением используйте тот же флаг `-p text2sql-auth`.
 
 2. Backend — миграции Flyway применяются при старте:
 
@@ -54,6 +56,14 @@
    ```
 
    Пользователи realm: `hrbp`, `devhead`, `developer`, `analyst`, `steward` (роль `data_steward`), `secadmin` (роль `security_admin`). Пароль — `DEV_USER_PASSWORD` в `.env`. Токен действует 5 минут.
+
+5. [Фронтенд](frontend/README.md) и вход через Keycloak
+
+   ```bash
+   cd frontend && npm ci && npm start
+   ```
+
+   Откройте `http://127.0.0.1:5173/`. При первом входе привяжите приложение-аутентификатор по QR-коду и введите шестизначный код. Для `scripts/dev-token.sh` используйте отдельного тестового пользователя без привязанного TOTP.
 
 ## Порты
 

@@ -1,16 +1,51 @@
-# MyApp
+# Text-to-SQL · Angular
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.3.0.
+## Локальный запуск
 
-## Development server
+Запустите инфраструктуру и бэкенд по [инструкции](../README.md#локальный-запуск).
+В каталоге `frontend` выполните `npm ci`, затем `npm start`.
+Откройте `http://127.0.0.1:5173/`. Keycloak на `http://127.0.0.1:8180`
+запросит логин, пароль и одноразовый код. После входа откроется `/chat`.
+Angular проксирует запросы `/api/**` на `http://127.0.0.1:8000`.
 
-To start a local development server, run:
+Страницы входа и привязки TOTP находятся в [теме Keycloak](../deploy/keycloak/themes/text2sql/login).
+Образ также включает общие стили из `src/shared/ui`. После изменения темы или стилей
+пересоберите Keycloak из корня проекта командой `docker compose up -d --build keycloak`
+с тем же именем Compose-проекта, которое использовали при запуске.
 
-```bash
-ng serve
+## Структура фронтенда
+
+```text
+src/
+  app/                 # корневой компонент и провайдеры Angular
+    auth/              # интеграция с Keycloak и состояние сессии
+    router/            # маршруты приложения
+  pages/
+    chat/ui/           # компоненты страницы чата
+  widgets/             # крупные блоки интерфейса из компонентов нижних слоёв
+  features/            # пользовательские действия, например отправка сообщения
+  entities/            # бизнес-сущности, например чат и сообщение
+  shared/
+    api/generated/     # Angular-сервисы и типы, генерируемые Orval
+    ui/                # общие UI-компоненты без привязки к страницам
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+Слой может импортировать код из любого слоя ниже себя в порядке
+`app → pages → widgets → features → entities → shared`.
+Слайсы внутри `widgets`, `features` и `entities` добавляются по мере реализации.
+
+## Генерация клиента API
+
+После изменения [контракта бэкенда](../docs/api/backend-api.yaml) выполните из папки `frontend`
+
+```bash
+npm run api:generate
+```
+
+Orval читает контракт напрямую и генерирует в `src/shared/api/generated/backend.ts`
+типы, функции запросов на Angular `HttpClient`, запросы и мутации TanStack Query.
+Для генерации запускать бэкенд не требуется.
+Поток событий `streamRunEvents` исключён из генерации, так как для SSE нужен отдельный потоковый клиент.
 
 ## Code scaffolding
 

@@ -1,0 +1,194 @@
+.auth-layout.enrollment .main {
+  padding-block: 24px;
+}
+
+.auth-layout.enrollment .card {
+  inline-size: min(100%, 550px);
+  padding: 28px 36px;
+}
+
+.auth-layout.enrollment .card::before {
+  content: none;
+}
+
+.auth-layout.enrollment h1 {
+  max-inline-size: none;
+  font-size: 28px;
+  line-height: 1.2;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.enrollment-method {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 20px;
+  align-items: center;
+  margin-block: 20px;
+  padding: 14px;
+  border: 1px solid var(--app-border);
+  border-radius: 16px;
+  background: var(--app-canvas);
+}
+
+.enrollment-method.manual {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.enrollment-qr {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  max-inline-size: 100%;
+  padding: 10px;
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  background: var(--app-surface);
+}
+
+.enrollment-qr img {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+.enrollment-instructions {
+  display: grid;
+  gap: 8px;
+}
+
+.enrollment-method h2,
+.enrollment-method p {
+  margin: 0;
+}
+
+.enrollment-method h2 {
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.enrollment-method p {
+  color: var(--app-text-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.enrollment-method .enrollment-apps {
+  font-size: 13px;
+}
+
+.enrollment-link {
+  justify-self: start;
+  margin-block-start: 2px;
+  border-radius: 4px;
+  color: var(--app-link);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.enrollment-link:hover {
+  text-decoration: underline;
+}
+
+.enrollment-key {
+  padding: 10px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 9px;
+  background: var(--app-surface);
+  overflow-wrap: anywhere;
+}
+
+.enrollment-parameters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.enrollment-parameters dd {
+  margin: 2px 0 0;
+  color: var(--app-text-muted);
+}
+
+.enrollment-form {
+  display: grid;
+  gap: 14px;
+}
+
+.enrollment-field {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+.enrollment-field label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.field-hint {
+  margin: 0;
+  color: var(--app-text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.enrollment-form .otp-field {
+  inline-size: min(100%, 314px);
+}
+
+.enrollment-form .submit {
+  min-block-size: 52px;
+}
+
+.enrollment-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding-block: 2px;
+  color: var(--app-text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.enrollment-checkbox input {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin: 1px 0 0;
+  accent-color: var(--app-accent);
+}
+
+.enrollment-cancel {
+  min-block-size: 42px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--app-neutral);
+  color: var(--app-text);
+  font: 600 14px / 1.25 var(--app-font);
+  cursor: pointer;
+}
+
+@media (max-width: 600px) {
+  .auth-layout.enrollment .main {
+    padding-block: 20px;
+  }
+
+  .auth-layout.enrollment .card {
+    padding: 23px;
+  }
+
+  .auth-layout.enrollment h1 {
+    font-size: 24px;
+  }
+
+  .enrollment-method {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    margin-block: 18px;
+  }
+}
