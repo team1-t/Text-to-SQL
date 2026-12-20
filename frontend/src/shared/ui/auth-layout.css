@@ -1,0 +1,177 @@
+.auth-layout {
+  --header-height: 72px;
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100dvh;
+  background: var(--app-canvas);
+  color: var(--app-text);
+  font-family: var(--app-font);
+}
+
+.auth-layout .header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  block-size: var(--header-height);
+  padding-inline: 48px;
+  border-block-end: 1px solid var(--app-border);
+  background: var(--app-surface);
+}
+
+.auth-layout .main {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  padding: 24px 20px 42px;
+}
+
+.auth-layout .card {
+  position: relative;
+  inline-size: min(100%, 464px);
+  padding: 57px 37px 19px;
+  border: 1px solid var(--app-border);
+  border-radius: 24px;
+  background: var(--app-surface);
+  box-shadow: 0 12px 34px rgb(37 55 75 / 7%);
+}
+
+.auth-layout h1 {
+  margin: 0;
+  font-size: 31px;
+  font-weight: 700;
+  line-height: 1.14;
+  letter-spacing: -0.75px;
+}
+
+.auth-layout .description {
+  margin: 12px 0 0;
+  color: var(--app-text-muted);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.auth-layout .mobile-copy {
+  display: none;
+}
+
+.auth-layout.verification .header {
+  border-color: transparent;
+  background: transparent;
+}
+
+.auth-layout.verification .main {
+  padding-block-end: calc(24px + var(--header-height));
+}
+
+.auth-layout.verification .card {
+  padding: 31px 35px 26px;
+  border-radius: 20px;
+  box-shadow: none;
+  text-align: center;
+}
+
+.auth-layout.verification h1 {
+  font-size: 26px;
+  line-height: 34px;
+  letter-spacing: -0.45px;
+}
+
+.auth-layout.verification .description {
+  margin-block-start: 8px;
+  line-height: 23px;
+}
+
+@media (width > 600px) {
+  .auth-layout:not(.verification) .main {
+    padding-block: 27px 24px;
+  }
+
+  .auth-layout:not(.verification) .card {
+    inline-size: min(100%, 550px);
+    padding-block: 49px 48px;
+  }
+
+  .auth-layout:not(.verification) .card > :is(h1, .description, .credentials) {
+    max-inline-size: 388px;
+    margin-inline: auto;
+  }
+
+  .auth-layout:not(.verification) h1 {
+    text-align: center;
+  }
+}
+
+@media (max-width: 600px) {
+  .auth-layout {
+    --header-height: 64px;
+  }
+
+  .auth-layout .header {
+    padding-inline: 20px;
+  }
+
+  .auth-layout .main {
+    align-items: start;
+    padding-block-start: clamp(32px, 9.6dvh, 81px);
+  }
+
+  .auth-layout .card {
+    padding: 57px 23px 16px;
+  }
+
+  .auth-layout:not(.verification) .card::before {
+    position: absolute;
+    inset-block-start: 33px;
+    inset-inline-start: 23px;
+    inline-size: 28px;
+    block-size: 4px;
+    border-radius: 2px;
+    background: var(--app-accent);
+    content: '';
+  }
+
+  .auth-layout h1 {
+    font-size: 27px;
+    text-wrap: balance;
+  }
+
+  .auth-layout .description {
+    margin-block-start: 16px;
+  }
+
+  .auth-layout.verification .main {
+    align-items: center;
+    padding-block-start: 24px;
+  }
+
+  .auth-layout.verification .card {
+    padding-inline: 23px;
+  }
+
+  .auth-layout.verification h1 {
+    font-size: 23px;
+  }
+
+  .auth-layout.verification .description {
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  .auth-layout .has-mobile-copy .desktop-copy {
+    display: none;
+  }
+
+  .auth-layout .mobile-copy {
+    display: inline;
+  }
+
+  .auth-layout .description .mobile-copy {
+    display: block;
+    max-inline-size: 270px;
+    margin-inline: auto;
+    font-size: 14px;
+    line-height: 20px;
+    white-space: pre-line;
+  }
+}

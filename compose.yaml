@@ -46,7 +46,10 @@ services:
       retries: 20
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2
+    build:
+      context: ./deploy/keycloak
+      additional_contexts:
+        frontend_styles: ./frontend/src/shared/ui
     # Режим разработки: встроенное хранилище, HTTP. Realm с тестовыми пользователями импортируется при первом запуске.
     command: ["start-dev", "--import-realm", "--health-enabled=true"]
     environment:

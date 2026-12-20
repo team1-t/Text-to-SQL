@@ -1,0 +1,154 @@
+.otp-close {
+  display: grid;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 50%;
+  background: #e7eaee;
+  color: #454b55;
+}
+
+.otp-close span {
+  position: relative;
+  inline-size: 18px;
+  block-size: 18px;
+}
+
+.otp-close span::before,
+.otp-close span::after {
+  position: absolute;
+  inset: 8px 0 auto;
+  block-size: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+  content: '';
+  rotate: 45deg;
+}
+
+.otp-close span::after {
+  rotate: -45deg;
+}
+
+.verification-form {
+  display: grid;
+  inline-size: min(100%, 314px);
+  margin: 17px auto 0;
+}
+
+.otp-authenticators {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 8px;
+  border: 1px solid var(--app-border);
+  border-radius: 9px;
+  text-align: start;
+  font-size: 13px;
+}
+
+.otp-field {
+  --otp-height: 54px;
+  --otp-gap: 10px;
+  --otp-focus-background: var(--app-surface);
+  --otp-focus-border: var(--app-text);
+  position: relative;
+}
+
+.otp-field input {
+  inline-size: 100%;
+  block-size: var(--otp-height);
+  padding-inline: 12px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--app-neutral);
+  text-align: center;
+  font: 600 18px / 1 var(--app-font);
+}
+
+.otp-digits {
+  display: none;
+}
+
+.otp-field.segmented input {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  outline: 0;
+}
+
+.otp-field.segmented input::selection {
+  background: transparent;
+}
+
+.otp-field.segmented .otp-digits {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--otp-gap);
+  pointer-events: none;
+}
+
+.otp-digits span {
+  display: grid;
+  place-items: center;
+  block-size: var(--otp-height);
+  border: 1.5px solid transparent;
+  border-radius: 9px;
+  background: var(--app-neutral);
+  font: 600 18px / 1 var(--app-font);
+}
+
+.otp-digits span.active {
+  border-color: var(--otp-focus-border);
+  background: var(--otp-focus-background);
+}
+
+.otp-digits span.active:empty::after {
+  inline-size: 1px;
+  block-size: 22px;
+  background: currentColor;
+  content: '';
+}
+
+.otp-field input[aria-invalid='true'] + .otp-digits span {
+  border-color: #c56267;
+  background: #fff5f5;
+}
+
+.verification-form .login-message {
+  margin-block-start: 10px;
+}
+
+.other-account {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  min-block-size: 30px;
+  margin-block-start: 9px;
+  padding-inline: 6px;
+  border-radius: 6px;
+  color: var(--app-link);
+  text-decoration: none;
+  font: 600 14px / 1.25 var(--app-font);
+}
+
+.other-account:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 600px) {
+  .verification-form {
+    inline-size: min(100%, 268px);
+    margin-block-start: 11px;
+  }
+
+  .otp-field {
+    --otp-height: 50px;
+    --otp-gap: 8px;
+    --otp-focus-background: #fffbe5;
+    --otp-focus-border: #896a00;
+  }
+}
