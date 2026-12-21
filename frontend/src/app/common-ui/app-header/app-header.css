@@ -1,0 +1,58 @@
+/*:host {*/
+/*  display: flex;*/
+/*  flex-direction: column;*/
+/*  min-height: 100dvh;*/
+/*}*/
+
+/*router-outlet {*/
+/*  display: none;*/
+/*}*/
+/*.app-header {*/
+/*  display: grid;*/
+/*  grid-template-columns: 1fr auto;*/
+/*  align-items: center;*/
+/*  gap: 16px;*/
+/*  min-height: 76px;*/
+/*  padding: 12px clamp(16px, 4vw, 56px);*/
+/*  border-bottom: 1px solid #e1e4e9;*/
+/*  background: #fff;*/
+/*  color: var(--text-color-dark);*/
+/*}*/
+
+/*.brand,*/
+/*.account {*/
+/*  display: grid;*/
+/*  grid-auto-flow: column;*/
+/*  grid-auto-columns: max-content;*/
+/*  align-items: center;*/
+/*  gap: 12px;*/
+/*}*/
+
+/*.brand {*/
+/*  justify-content: start;*/
+/*  font-size: 24px;*/
+/*}*/
+
+/*.brand-icon,*/
+/*.avatar {*/
+/*  display: grid;*/
+/*  place-items: center;*/
+/*  width: 40px;*/
+/*  height: 40px;*/
+/*}*/
+
+/*.brand-icon {*/
+/*  border-radius: 12px;*/
+/*  background: var(--yellow-main);*/
+/*}*/
+
+/*.avatar {*/
+/*  border-radius: 50%;*/
+/*  background: var(--yellow-light);*/
+/*}*/
+
+/*@media (max-width: 480px) {*/
+/*  .account-name {*/
+/*    display: none;*/
+/*  }*/
+/*}*/

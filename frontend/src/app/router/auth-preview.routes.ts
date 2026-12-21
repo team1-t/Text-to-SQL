@@ -11,6 +11,11 @@ export const authPreviewRoutes: Routes = isDevMode()
         path: '_preview/otp',
         loadComponent: () => import('@pages/otp').then(({ OtpPage }) => OtpPage),
       },
+      {
+        path: '_preview/chat',
+        loadComponent: () =>
+          import('@pages/chat').then(({ ChatPage }) => ChatPage),
+      }
     ]
   : [];
 

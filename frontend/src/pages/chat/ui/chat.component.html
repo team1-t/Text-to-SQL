@@ -1,0 +1,229 @@
+<div class="chat-layout">
+  <aside class="options-list">
+    <button tuiButton type="button" appearance="primary" size="m" iconStart="@tui.plus" class="new_dialog"
+            [disabled]="busy() || operation()" (click)="newDialog()">Новый диалог</button>
+    <button tuiButton type="button" appearance="primary" size="m" iconStart="@tui.message-square-text" class="chat">Чат</button>
+    <button tuiButton type="button" appearance="flat" iconStart="@tui.database" class="database">Каталог данных</button>
+    <hr class="sidebar-divider" />
+    <p class="history-title">Последние диалоги</p>
+    @for (chat of chats(); track chat.id) {
+      <button tuiButton type="button" appearance="flat" size="s" class="option"
+              [disabled]="busy() || operation()" [attr.aria-current]="chat.id === activeChatId() ? 'page' : null"
+              (click)="openChat(chat.id)">{{ chat.title }}</button>
+    }
+    @if (nextChatCursor(); as cursor) {
+      <button tuiButton type="button" appearance="flat" size="s" [disabled]="loadingChats()" (click)="loadChats(cursor)">Ещё диалоги</button>
+    }
+  </aside>
+
+  <main class="main-chat">
+    <div class="chat-content">
+      @if (activeChat(); as chat) {
+        <section class="chat-controls" aria-label="Управление диалогом">
+          <span>{{ chat.title }}</span>
+          <form (ngSubmit)="renameChat()">
+            <input name="title" [(ngModel)]="renameTitle" maxlength="120" aria-label="Новое название" placeholder="Новое название" />
+            <button type="submit" [disabled]="!renameTitle.trim() || operation()">Переименовать</button>
+          </form>
+          <button type="button" [disabled]="operation() || busy()" (click)="deleteChat()">Удалить</button>
+        </section>
+      }
+
+      @if (loadingMessages()) { <p>Загружаем историю…</p> }
+      @if (!loadingMessages() && messages().length === 0 && !run()) {
+        <section class="chat-welcome">
+          <span class="welcome-icon" aria-hidden="true"><tui-icon icon="@tui.message-square-text" /></span>
+          <h1>Задайте вопрос о проекте</h1>
+          <p>Например, спросите, кто работает над проектом Orion.</p>
+        </section>
+      } @else {
+        <ul class="chat-messages" aria-label="История диалога">
+          @for (message of messages(); track message.id) {
+            <li class="chat-message">
+              <strong>{{ message.role === 'user' ? 'Вы' : 'Сервис' }}</strong>
+              @for (block of message.blocks; track $index) {
+                @switch (block.type) {
+                  @case ('text') { <p>{{ block.text }}</p> }
+                  @case ('sql') {
+                    @if (block.explanation) { <p>{{ block.explanation }}</p> }
+                    <details><summary>Посмотреть SQL</summary><pre>{{ block.sql }}</pre></details>
+                  }
+                  @case ('clarification') { <p>{{ block.question }}</p> }
+                  @case ('interpretation') {
+                    <p>Как понят вопрос</p>
+                    @if (block.interpretation.metrics.length) { <p>Показатели: @for (metric of block.interpretation.metrics; track $index) { {{ metric.name }} } </p> }
+                    @if (block.interpretation.dimensions.length) { <p>Разрезы: @for (dimension of block.interpretation.dimensions; track $index) { {{ dimension.name }} } </p> }
+                    @for (filter of block.interpretation.filters; track $index) { <p>Фильтр: {{ filter.column }} {{ filter.op }} {{ filter.value }}</p> }
+                    @if (block.interpretation.period; as period) { <p>Период: {{ period.from }} {{ period.to }}</p> }
+                    @if (message.runId; as runId) {
+                      <button type="button" [disabled]="runInProgress() || operation()" (click)="editInterpretation(runId, block.interpretation)">Изменить параметры</button>
+                    }
+                  }
+                  @case ('table_ref') {
+                    <p>Строк в результате: {{ block.summary.totalRows }}</p>
+                    @for (check of block.summary.checks; track $index) { <p>{{ check.message }}</p> }
+                    <button type="button" (click)="loadResult(block.runId)">Показать таблицу</button>
+                    <button type="button" [disabled]="runInProgress() || operation()" (click)="rerun(block.runId)">Повторить запрос</button>
+                    <button type="button" (click)="exportResult(block.runId)">Скачать Excel</button>
+                  }
+                  @case ('refusal') { <p>{{ block.reason }}</p> }
+                  @case ('error') { <p role="alert">{{ block.problem.detail || block.problem.title }}</p> }
+                }
+              }
+            </li>
+          }
+        </ul>
+      }
+
+      @if (run(); as currentRun) {
+        <section class="run-status" aria-live="polite">
+          <p>{{ statusLabels[currentRun.status] }}</p>
+          @if (runInProgress()) {
+            <button type="button" [disabled]="operation()" (click)="cancelRun()">Отменить обработку</button>
+          }
+          @if (currentRun.error; as problem) { <p>{{ problem.detail || problem.title }}</p> }
+          @if (currentRun.status === 'AWAITING_CLARIFICATION' && currentRun.clarification; as clarification) {
+            <p>{{ clarification.question }}</p>
+            @for (option of clarification.options; track option.id) {
+              <button type="button" [disabled]="operation()" (click)="answerClarification({optionId: option.id})">{{ option.label }}</button>
+            }
+            @if (clarification.allowFreeText) {
+              <form (ngSubmit)="answerClarification({text: clarificationText.trim()})">
+                <input name="clarification" [(ngModel)]="clarificationText" maxlength="500" aria-label="Ответ на уточнение" />
+                <button type="submit" [disabled]="!clarificationText.trim() || operation()">Ответить</button>
+              </form>
+            }
+          }
+        </section>
+      }
+
+      @if (runInProgress() && !run() && !statusError()) { <p>Получаем состояние обработки…</p> }
+      @if (statusError()) { <button type="button" (click)="retryRunStatus()">Повторить проверку состояния</button> }
+
+      @if (interpretationDraft; as draft) {
+        <form class="result" (ngSubmit)="refineRun()">
+          <h2>Параметры запроса</h2>
+          <p>Показатели</p>
+          @for (metric of draft.metrics; track $index) {
+            <div class="refine-row">
+              <input [name]="'metric-name-' + $index" [(ngModel)]="metric.name" aria-label="Название показателя" placeholder="Название показателя" />
+              <input [name]="'metric-expression-' + $index" [(ngModel)]="metric.expression" aria-label="Выражение показателя" placeholder="Выражение" />
+              <button type="button" (click)="draft.metrics.splice($index, 1)">Удалить</button>
+            </div>
+          }
+          <button type="button" (click)="draft.metrics.push({name: ''})">Добавить показатель</button>
+          <p>Разрезы</p>
+          @for (dimension of draft.dimensions; track $index) {
+            <div class="refine-row">
+              <input [name]="'dimension-name-' + $index" [(ngModel)]="dimension.name" aria-label="Название разреза" placeholder="Название разреза" />
+              <input [name]="'dimension-column-' + $index" [(ngModel)]="dimension.column" aria-label="Колонка разреза" placeholder="Колонка" />
+              <button type="button" (click)="draft.dimensions.splice($index, 1)">Удалить</button>
+            </div>
+          }
+          <button type="button" (click)="draft.dimensions.push({name: ''})">Добавить разрез</button>
+          <p>Фильтры</p>
+          <p>Значения фильтров вводятся в формате JSON. Например, число 3, текст «"Казань"» или список «[1, 2]».</p>
+          @for (filter of draft.filters; track $index) {
+            <div class="refine-row">
+              <input [name]="'filter-column-' + $index" [(ngModel)]="filter.column" aria-label="Колонка фильтра" placeholder="Колонка" />
+              <select [name]="'filter-op-' + $index" [(ngModel)]="filter.op" aria-label="Операция фильтра">
+                <option value="=">=</option><option value="!=">!=</option><option value=">">&gt;</option>
+                <option value=">=">&gt;=</option><option value="<">&lt;</option><option value="<=">&lt;=</option>
+                <option value="in">in</option><option value="between">between</option><option value="like">like</option>
+              </select>
+              <input [name]="'filter-value-' + $index" [(ngModel)]="filterValues[$index]" aria-label="Значение фильтра в формате JSON" />
+              <button type="button" (click)="removeFilter($index)">Удалить</button>
+            </div>
+          }
+          <button type="button" (click)="addFilter()">Добавить фильтр</button>
+          <p>Период</p>
+          @if (draft.period; as period) {
+            <div class="refine-row">
+              <input name="period-column" [(ngModel)]="period.column" aria-label="Колонка периода" placeholder="Колонка" />
+              <label>С <input type="date" name="period-from" [(ngModel)]="period.from" /></label>
+              <label>По <input type="date" name="period-to" [(ngModel)]="period.to" /></label>
+              <button type="button" (click)="draft.period = null">Удалить период</button>
+            </div>
+          } @else {
+            <button type="button" (click)="draft.period = {}">Добавить период</button>
+          }
+          <div class="refine-actions">
+            <button type="submit" [disabled]="operation() || runInProgress()">Применить и выполнить</button>
+            <button type="button" (click)="closeInterpretation()">Отмена</button>
+          </div>
+        </form>
+      }
+
+      @if (result(); as page) {
+        <section class="result" aria-label="Результат запроса">
+          <h2>Результат</h2>
+          <label>Поиск по полученным строкам <input [(ngModel)]="resultSearch" (ngModelChange)="resultPage.set(0); chart.set(null)" /></label>
+          <details>
+            <summary>Столбцы</summary>
+            @for (column of page.columns; track $index) {
+              <label><input type="checkbox" [checked]="!hiddenColumns().includes($index)" (change)="toggleColumn($index)" />{{ column.name }}</label>
+            }
+          </details>
+          <div class="table-scroll">
+            <table>
+              <thead><tr>@for (column of page.columns; track $index) { @if (!hiddenColumns().includes($index)) { <th><button type="button" (click)="sortBy($index)">{{ column.name }}</button></th> } }</tr></thead>
+              <tbody>
+                @for (row of visibleRows(); track $index) {
+                  <tr>@for (cell of row; track $index) { @if (!hiddenColumns().includes($index)) { <td>{{ cell }}</td> } }</tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <p>Получено {{ page.rows.length }} строк. Найдено {{ filteredRows().length }}. Всего строк: {{ page.totalRows }}.</p>
+          @if (page.truncated) { <p>Результат ограничен сервером.</p> }
+          <button type="button" [disabled]="resultPage() === 0" (click)="resultPage.set(resultPage() - 1)">Назад</button>
+          <button type="button" [disabled]="(resultPage() + 1) * 100 >= filteredRows().length" (click)="resultPage.set(resultPage() + 1)">Далее</button>
+
+          <section aria-label="Визуализация результата">
+            <h3>График</h3>
+            <div class="refine-row">
+              <label>Вид <select [(ngModel)]="chartType">
+                <option value="bar">Столбчатый</option>
+                <option value="line">Линейный</option>
+                <option value="card">Карточка</option>
+              </select></label>
+              @if (chartType !== 'card') {
+                <label>{{ chartType === 'line' ? 'Дата' : 'Категория' }} <select [(ngModel)]="chartXIndex">
+                  @for (column of page.columns; track $index) { <option [ngValue]="$index">{{ column.name }}</option> }
+                </select></label>
+                <label>Значение <select [(ngModel)]="chartYIndex">
+                  @for (column of page.columns; track $index) { <option [ngValue]="$index">{{ column.name }}</option> }
+                </select></label>
+              }
+              <button type="button" (click)="buildChart()">Построить</button>
+            </div>
+            @if (chart(); as graph) {
+              @switch (graph.type) {
+                @case ('card') { <p class="chart-card">{{ graph.card }}</p> }
+                @case ('bar') {
+                  <tui-axes class="chart-axes" [axisXLabels]="graph.labels" [axisYLabels]="graph.yLabels">
+                    <tui-bar-chart [value]="graph.bars" />
+                  </tui-axes>
+                }
+                @case ('line') {
+                  <tui-axes class="chart-axes" [axisXLabels]="[graph.labels[0], graph.labels[graph.labels.length - 1]]" [axisYLabels]="graph.yLabels">
+                    <tui-line-chart [dots]="true" [value]="graph.points" [x]="graph.x" [width]="graph.width" [y]="graph.y" [height]="graph.height" />
+                  </tui-axes>
+                }
+              }
+              @if (graph.validRows > 30) { <p>На графике показаны первые 30 из {{ graph.validRows }} подходящих строк. Уточните поиск, чтобы выбрать другие строки.</p> }
+              @if (graph.skippedRows > 0) { <p>Пропущено строк с неподходящими значениями: {{ graph.skippedRows }}.</p> }
+            }
+          </section>
+        </section>
+      }
+    </div>
+
+    @if (error()) { <p role="alert">{{ error() }}</p> }
+    <form class="chat-composer" (ngSubmit)="sendQuestion()">
+      <input type="text" name="question" [(ngModel)]="question" maxlength="2000" placeholder="Введите вопрос" aria-label="Вопрос" />
+      <button tuiIconButton type="submit" appearance="secondary-grayscale" size="m" iconStart="@tui.arrow-up"
+              [disabled]="!question.trim() || loadingChat() || busy() || operation() || runInProgress()" aria-label="Отправить вопрос"></button>
+    </form>
+  </main>
+</div>
