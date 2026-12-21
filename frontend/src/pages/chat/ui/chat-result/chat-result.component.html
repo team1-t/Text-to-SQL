@@ -1,0 +1,65 @@
+@if (model.loadingResult()) { <p>Загружаем результат…</p> }
+@if (model.result(); as page) {
+  <section class="result" aria-label="Результат запроса">
+    <h2>Результат</h2>
+    <label>Поиск по полученным строкам <input [ngModel]="model.resultSearch()" (ngModelChange)="model.setSearch($event)" /></label>
+    <details>
+      <summary>Столбцы</summary>
+      @for (column of page.columns; track $index) {
+        <label><input type="checkbox" [checked]="!model.hiddenColumns().includes($index)" (change)="model.toggleColumn($index)" />{{ column.name }}</label>
+      }
+    </details>
+    <div class="table-scroll">
+      <table>
+        <thead><tr>@for (column of page.columns; track $index) { @if (!model.hiddenColumns().includes($index)) { <th><button type="button" (click)="model.sortBy($index)">{{ column.name }}</button></th> } }</tr></thead>
+        <tbody>
+          @for (row of model.visibleRows(); track $index) {
+            <tr>@for (cell of row; track $index) { @if (!model.hiddenColumns().includes($index)) { <td>{{ cell }}</td> } }</tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <p>Получено {{ page.rows.length }} строк. Найдено {{ model.filteredRows().length }}. Всего строк: {{ page.totalRows }}.</p>
+    @if (page.truncated) { <p>Результат ограничен сервером.</p> }
+    <button type="button" [disabled]="model.resultPage() === 0" (click)="model.resultPage.set(model.resultPage() - 1)">Назад</button>
+    <button type="button" [disabled]="(model.resultPage() + 1) * 100 >= model.filteredRows().length" (click)="model.resultPage.set(model.resultPage() + 1)">Далее</button>
+
+    <section aria-label="Визуализация результата">
+      <h3>График</h3>
+      <div class="refine-row">
+        <label>Вид <select [(ngModel)]="model.chartType">
+          <option value="bar">Столбчатый</option>
+          <option value="line">Линейный</option>
+          <option value="card">Карточка</option>
+        </select></label>
+        @if (model.chartType !== 'card') {
+          <label>{{ model.chartType === 'line' ? 'Дата' : 'Категория' }} <select [(ngModel)]="model.chartXIndex">
+            @for (column of page.columns; track $index) { <option [ngValue]="$index">{{ column.name }}</option> }
+          </select></label>
+          <label>Значение <select [(ngModel)]="model.chartYIndex">
+            @for (column of page.columns; track $index) { <option [ngValue]="$index">{{ column.name }}</option> }
+          </select></label>
+        }
+        <button type="button" (click)="model.buildChart()">Построить</button>
+      </div>
+      @if (model.chart(); as graph) {
+        @switch (graph.type) {
+          @case ('card') { <p class="chart-card">{{ graph.card }}</p> }
+          @case ('bar') {
+            <tui-axes class="chart-axes" [axisXLabels]="graph.labels" [axisYLabels]="graph.yLabels">
+              <tui-bar-chart [value]="graph.bars" />
+            </tui-axes>
+          }
+          @case ('line') {
+            <tui-axes class="chart-axes" [axisXLabels]="[graph.labels[0], graph.labels[graph.labels.length - 1]]" [axisYLabels]="graph.yLabels">
+              <tui-line-chart [dots]="true" [value]="graph.points" [x]="graph.x" [width]="graph.width" [y]="graph.y" [height]="graph.height" />
+            </tui-axes>
+          }
+        }
+        @if (graph.validRows > 30) { <p>На графике показаны первые 30 из {{ graph.validRows }} подходящих строк. Уточните поиск, чтобы выбрать другие строки.</p> }
+        @if (graph.skippedRows > 0) { <p>Пропущено строк с неподходящими значениями: {{ graph.skippedRows }}.</p> }
+      }
+    </section>
+  </section>
+}
+@if (model.error()) { <p role="alert">{{ model.error() }}</p> }

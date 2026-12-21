@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { ChatHeader } from '@widgets/chat-header';
-import { Chat } from '@pages/chat/ui/index';
+import { Chat } from './chat.component';
 
 @Component({
   selector: 'app-chat-page',

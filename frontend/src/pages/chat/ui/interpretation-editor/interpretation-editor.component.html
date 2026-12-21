@@ -1,0 +1,54 @@
+@if (interpretationDraft; as draft) {
+  <form class="result" (ngSubmit)="submit()">
+    <h2>Параметры запроса</h2>
+    <p>Показатели</p>
+    @for (metric of draft.metrics; track $index) {
+      <div class="refine-row">
+        <input [name]="'metric-name-' + $index" [(ngModel)]="metric.name" aria-label="Название показателя" placeholder="Название показателя" />
+        <input [name]="'metric-expression-' + $index" [(ngModel)]="metric.expression" aria-label="Выражение показателя" placeholder="Выражение" />
+        <button type="button" (click)="draft.metrics.splice($index, 1)">Удалить</button>
+      </div>
+    }
+    <button type="button" (click)="draft.metrics.push({name: ''})">Добавить показатель</button>
+    <p>Разрезы</p>
+    @for (dimension of draft.dimensions; track $index) {
+      <div class="refine-row">
+        <input [name]="'dimension-name-' + $index" [(ngModel)]="dimension.name" aria-label="Название разреза" placeholder="Название разреза" />
+        <input [name]="'dimension-column-' + $index" [(ngModel)]="dimension.column" aria-label="Колонка разреза" placeholder="Колонка" />
+        <button type="button" (click)="draft.dimensions.splice($index, 1)">Удалить</button>
+      </div>
+    }
+    <button type="button" (click)="draft.dimensions.push({name: ''})">Добавить разрез</button>
+    <p>Фильтры</p>
+    <p>Значения фильтров вводятся в формате JSON. Например, число 3, текст «"Казань"» или список «[1, 2]».</p>
+    @for (filter of draft.filters; track $index) {
+      <div class="refine-row">
+        <input [name]="'filter-column-' + $index" [(ngModel)]="filter.column" aria-label="Колонка фильтра" placeholder="Колонка" />
+        <select [name]="'filter-op-' + $index" [(ngModel)]="filter.op" aria-label="Операция фильтра">
+          <option value="=">=</option><option value="!=">!=</option><option value=">">&gt;</option>
+          <option value=">=">&gt;=</option><option value="<">&lt;</option><option value="<=">&lt;=</option>
+          <option value="in">in</option><option value="between">between</option><option value="like">like</option>
+        </select>
+        <input [name]="'filter-value-' + $index" [(ngModel)]="filterValues[$index]" aria-label="Значение фильтра в формате JSON" />
+        <button type="button" (click)="removeFilter($index)">Удалить</button>
+      </div>
+    }
+    <button type="button" (click)="addFilter()">Добавить фильтр</button>
+    <p>Период</p>
+    @if (draft.period; as period) {
+      <div class="refine-row">
+        <input name="period-column" [(ngModel)]="period.column" aria-label="Колонка периода" placeholder="Колонка" />
+        <label>С <input type="date" name="period-from" [(ngModel)]="period.from" /></label>
+        <label>По <input type="date" name="period-to" [(ngModel)]="period.to" /></label>
+        <button type="button" (click)="draft.period = null">Удалить период</button>
+      </div>
+    } @else {
+      <button type="button" (click)="draft.period = {}">Добавить период</button>
+    }
+    @if (error()) { <p role="alert">{{ error() }}</p> }
+    <div class="refine-actions">
+      <button type="submit" [disabled]="disabled">Применить и выполнить</button>
+      <button type="button" (click)="closed.emit()">Отмена</button>
+    </div>
+  </form>
+}

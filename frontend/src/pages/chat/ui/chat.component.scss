@@ -137,7 +137,6 @@
 
 .chat-controls,
 .run-status,
-.result,
 .chat-message {
   padding: 16px;
   border-radius: 12px;
@@ -145,18 +144,11 @@
 }
 
 .chat-controls,
-.chat-controls form,
-.refine-row,
-.refine-actions {
+.chat-controls form {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.refine-row,
-.refine-actions {
-  margin: 8px 0;
 }
 
 .chat-messages {
@@ -171,36 +163,4 @@
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.result details label {
-  display: block;
-}
-
-.table-scroll {
-  overflow-x: auto;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
-}
-
-th, td {
-  padding: 8px;
-  border-bottom: 1px solid var(--background-main);
-}
-
-.chart-axes {
-  display: block;
-  width: min(100%, 700px);
-  height: 240px;
-  margin: 24px 0;
-  color: #b89300;
-}
-
-.chart-card {
-  font-size: 32px;
-  font-weight: 700;
 }

@@ -1,0 +1,19 @@
+.result {
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--white-background);
+}
+.refine-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+.refine-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}

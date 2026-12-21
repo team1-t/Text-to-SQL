@@ -1,85 +1,85 @@
+import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { ChatsService, ClarificationAnswer, RefineRunRequest, RunsService } from '@app/api/generated';
+import * as api from '@shared/api/generated/backend';
+import { Observable } from 'rxjs';
 
-@Injectable({
-  providedIn: 'root',
-})
+@Injectable({ providedIn: 'root' })
 export class ChatApiService {
-  private readonly chatsApi = inject(ChatsService);
-  private readonly runsApi = inject(RunsService);
+  private readonly http = inject(HttpClient);
 
-  // Список диалогов
+  // Orval возвращает Promise, но поддерживает AbortSignal. Сохраняем отмену через RxJS.
+  private request<T>(call: (signal: AbortSignal) => Promise<T>): Observable<T> {
+    return new Observable<T>(subscriber => {
+      const controller = new AbortController();
+      void call(controller.signal).then(
+        value => { subscriber.next(value); subscriber.complete(); },
+        error => subscriber.error(error),
+      );
+      return () => controller.abort();
+    });
+  }
+
+  // Сгенерированные мутации не принимают Idempotency-Key. Добавляем его только
+  // к конкретному запросу и передаём запрос обычному HttpClient с interceptor авторизации.
+  private idempotentClient(key: string): HttpClient {
+    return new HttpClient({
+      handle: request => this.http.request(request.clone({ setHeaders: { 'Idempotency-Key': key } })),
+    });
+  }
+
   listChats(limit?: number, cursor?: string) {
-    return this.chatsApi.listChats(limit, cursor);
+    return this.request(signal => api.listChats(this.http, { limit, cursor }, { signal }));
   }
 
-  // Создать диалог
   createChat() {
-    return this.chatsApi.createChat({});
+    return this.request(signal => api.createChat(this.http, {}, { signal }));
   }
 
-  // Получить один диалог
   getChat(chatId: string) {
-    return this.chatsApi.getChat(chatId);
+    return this.request(signal => api.getChat(this.http, chatId, { signal }));
   }
 
-  // Получить историю диалога
   listMessages(chatId: string, limit?: number, cursor?: string) {
-    return this.chatsApi.listMessages(chatId, limit, cursor);
+    return this.request(signal => api.listMessages(this.http, chatId, { limit, cursor }, { signal }));
   }
 
-  // Переименовать диалог
   renameChat(chatId: string, title: string) {
-    return this.chatsApi.renameChat(chatId, { title });
+    return this.request(signal => api.renameChat(this.http, chatId, { title }, { signal }));
   }
 
-  // Удалить диалог
   deleteChat(chatId: string) {
-    return this.chatsApi.deleteChat(chatId);
+    return this.request(signal => api.deleteChat(this.http, chatId, { signal }));
   }
 
-  // Отправить вопрос
   askQuestion(chatId: string, question: string, requestId: string) {
-    return this.chatsApi.askQuestion(requestId, chatId, { question });
+    return this.request(signal => api.askQuestion(this.idempotentClient(requestId), chatId, { question }, { signal }));
   }
 
-  // Получить состояние обработки вопроса
   getRun(runId: string) {
-    return this.runsApi.getRun(runId);
+    return this.request(signal => api.getRun(this.http, runId, { signal }));
   }
 
-  // Ответить на уточняющий вопрос
-  answerClarification(runId: string, answer: ClarificationAnswer) {
-    return this.runsApi.answerClarification(runId, answer);
+  answerClarification(runId: string, answer: api.ClarificationAnswer) {
+    return this.request(signal => api.answerClarification(this.http, runId, answer, { signal }));
   }
 
-  // Отменить обработку
   cancelRun(runId: string) {
-    return this.runsApi.cancelRun(runId);
+    return this.request(signal => api.cancelRun(this.http, runId, { signal }));
   }
 
-  // Повторно выполнить запрос
   rerunQuery(runId: string, requestId: string) {
-    return this.runsApi.rerunQuery(requestId, runId);
+    return this.request(signal => api.rerunQuery(this.idempotentClient(requestId), runId, { signal }));
   }
 
-  // Изменить параметры и выполнить запрос заново
-  refineRun(
-    runId: string,
-    requestId: string,
-    body: RefineRunRequest,
-  ) {
-    return this.runsApi.refineRun(requestId, runId, body);
+  refineRun(runId: string, requestId: string, body: api.RefineRunRequest) {
+    return this.request(signal => api.refineRun(this.idempotentClient(requestId), runId, body, { signal }));
   }
 
-  // Получить строки результата
   getRunResult(runId: string, offset = 0, limit = 100) {
-    return this.runsApi.getRunResult(runId, offset, limit);
+    return this.request(signal => api.getRunResult(this.http, runId, { offset, limit }, { signal }));
   }
 
-  // Получить файл Excel
   exportRunResult(runId: string) {
-    return this.runsApi.exportRunResult(runId);
+    return this.request(signal => api.exportRunResult(this.http, runId, { signal }));
   }
 }
-export default ChatApiService
