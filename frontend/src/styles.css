@@ -3,6 +3,16 @@
 @import './shared/ui/auth-layout.css';
 @import './shared/ui/auth-credentials.css';
 
+:root {
+  --background-main: #e1e4e9;
+  --yellow-main: #FFDD2D;
+  --yellow-light: #FFF3AD;
+  --option-color: #575D68;
+  --text-color-dark: #17181C;
+  --white-background: white;
+  --chat-room-background: #575D68;
+}
+
 *,
 *::before,
 *::after {

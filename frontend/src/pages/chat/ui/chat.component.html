@@ -1,0 +1,125 @@
+<div class="chat-layout">
+  <aside class="options-list">
+    <button tuiButton type="button" appearance="primary" size="m" iconStart="@tui.plus" class="new_dialog"
+            [disabled]="session.busy() || session.operation()" (click)="session.newDialog()">Новый диалог</button>
+    <button tuiButton type="button" appearance="primary" size="m" iconStart="@tui.message-square-text" class="chat">Чат</button>
+    <button tuiButton type="button" appearance="flat" iconStart="@tui.database" class="database">Каталог данных</button>
+    <hr class="sidebar-divider" />
+    <p class="history-title">Последние диалоги</p>
+    @if (history.listError()) { <p role="alert">{{ history.listError() }}</p> }
+    @for (chat of history.chats(); track chat.id) {
+      <button tuiButton type="button" appearance="flat" size="s" class="option"
+              [disabled]="session.busy() || session.operation()" [attr.aria-current]="chat.id === session.activeChatId() ? 'page' : null"
+              (click)="session.openChat(chat.id)">{{ chat.title }}</button>
+    }
+    @if (history.nextChatCursor(); as cursor) {
+      <button tuiButton type="button" appearance="flat" size="s" [disabled]="history.loadingChats()" (click)="history.loadChats(cursor)">Ещё диалоги</button>
+    }
+  </aside>
+
+  <main class="main-chat">
+    <div class="chat-content">
+      @if (session.activeChat(); as chat) {
+        <section class="chat-controls" aria-label="Управление диалогом">
+          <span>{{ chat.title }}</span>
+          <form (ngSubmit)="session.renameChat()">
+            <input name="title" [(ngModel)]="session.renameTitle" maxlength="120" aria-label="Новое название" placeholder="Новое название" />
+            <button type="submit" [disabled]="!session.renameTitle.trim() || session.operation()">Переименовать</button>
+          </form>
+          <button type="button" [disabled]="session.operation() || session.busy()" (click)="session.deleteChat()">Удалить</button>
+        </section>
+      }
+
+      @if (history.messagesError()) { <p role="alert">{{ history.messagesError() }}</p> }
+      @if (history.loadingMessages()) { <p>Загружаем историю…</p> }
+      @if (!history.loadingMessages() && history.messages().length === 0 && !monitor.run()) {
+        <section class="chat-welcome">
+          <span class="welcome-icon" aria-hidden="true"><tui-icon icon="@tui.message-square-text" /></span>
+          <h1>Задайте вопрос о проекте</h1>
+          <p>Например, спросите, кто работает над проектом Orion.</p>
+        </section>
+      } @else {
+        <ul class="chat-messages" aria-label="История диалога">
+          @for (message of history.messages(); track message.id) {
+            <li class="chat-message">
+              <strong>{{ message.role === 'user' ? 'Вы' : 'Сервис' }}</strong>
+              @for (block of message.blocks; track $index) {
+                @switch (block.type) {
+                  @case ('text') { <p>{{ block.text }}</p> }
+                  @case ('sql') {
+                    @if (block.explanation) { <p>{{ block.explanation }}</p> }
+                    <details><summary>Посмотреть SQL</summary><pre>{{ block.sql }}</pre></details>
+                  }
+                  @case ('clarification') { <p>{{ block.question }}</p> }
+                  @case ('interpretation') {
+                    <p>Как понят вопрос</p>
+                    @if (block.interpretation.metrics.length) { <p>Показатели: @for (metric of block.interpretation.metrics; track $index) { {{ metric.name }} } </p> }
+                    @if (block.interpretation.dimensions.length) { <p>Разрезы: @for (dimension of block.interpretation.dimensions; track $index) { {{ dimension.name }} } </p> }
+                    @for (filter of block.interpretation.filters; track $index) { <p>Фильтр: {{ filter.column }} {{ filter.op }} {{ filter.value }}</p> }
+                    @if (block.interpretation.period; as period) { <p>Период: {{ period.from }} {{ period.to }}</p> }
+                    @if (message.runId; as runId) {
+                      <button type="button" [disabled]="monitor.inProgress() || session.operation()" (click)="session.editInterpretation(runId, block.interpretation)">Изменить параметры</button>
+                    }
+                  }
+                  @case ('table_ref') {
+                    <p>Строк в результате: {{ block.summary.totalRows }}</p>
+                    @for (check of block.summary.checks; track $index) { <p>{{ check.message }}</p> }
+                    <button type="button" (click)="result.loadResult(block.runId)">Показать таблицу</button>
+                    <button type="button" [disabled]="monitor.inProgress() || session.operation()" (click)="session.rerun(block.runId)">Повторить запрос</button>
+                    <button type="button" (click)="result.exportResult(block.runId)">Скачать Excel</button>
+                  }
+                  @case ('refusal') { <p>{{ block.reason }}</p> }
+                  @case ('error') { <p role="alert">{{ block.problem.detail || block.problem.title }}</p> }
+                }
+              }
+            </li>
+          }
+        </ul>
+      }
+
+      @if (monitor.run(); as currentRun) {
+        <section class="run-status" aria-live="polite">
+          <p>{{ monitor.statusLabels[currentRun.status] }}</p>
+          @if (monitor.inProgress()) {
+            <button type="button" [disabled]="session.operation()" (click)="session.cancelRun()">Отменить обработку</button>
+          }
+          @if (currentRun.error; as problem) { <p>{{ problem.detail || problem.title }}</p> }
+          @if (currentRun.status === 'AWAITING_CLARIFICATION' && currentRun.clarification; as clarification) {
+            <p>{{ clarification.question }}</p>
+            @for (option of clarification.options; track option.id) {
+              <button type="button" [disabled]="session.operation()" (click)="session.answerClarification({optionId: option.id})">{{ option.label }}</button>
+            }
+            @if (clarification.allowFreeText) {
+              <form (ngSubmit)="session.answerClarification({text: session.clarificationText.trim()})">
+                <input name="clarification" [(ngModel)]="session.clarificationText" maxlength="500" aria-label="Ответ на уточнение" />
+                <button type="submit" [disabled]="!session.clarificationText.trim() || session.operation()">Ответить</button>
+              </form>
+            }
+          }
+        </section>
+      }
+
+      @if (monitor.inProgress() && !monitor.run() && !monitor.statusError()) { <p>Получаем состояние обработки…</p> }
+      @if (monitor.statusError()) { <button type="button" (click)="session.retryRunStatus()">Повторить проверку состояния</button> }
+
+      @if (session.interpretation(); as editor) {
+        <app-interpretation-editor
+          [interpretation]="editor.interpretation"
+          [disabled]="session.operation() || monitor.inProgress()"
+          (apply)="session.refineRun($event)"
+          (closed)="session.closeInterpretation()" />
+      }
+      @if (result.result() || result.loadingResult() || result.error()) {
+        <app-chat-result />
+      }
+    </div>
+
+    @if (monitor.error()) { <p role="alert">{{ monitor.error() }}</p> }
+    @if (session.error()) { <p role="alert">{{ session.error() }}</p> }
+    <form class="chat-composer" (ngSubmit)="session.sendQuestion()">
+      <input type="text" name="question" [(ngModel)]="session.question" maxlength="2000" placeholder="Введите вопрос" aria-label="Вопрос" />
+      <button tuiIconButton type="submit" appearance="secondary-grayscale" size="m" iconStart="@tui.arrow-up"
+              [disabled]="!session.question.trim() || session.loadingChat() || session.busy() || session.operation() || monitor.inProgress()" aria-label="Отправить вопрос"></button>
+    </form>
+  </main>
+</div>
