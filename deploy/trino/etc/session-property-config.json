@@ -1,0 +1,11 @@
+[
+  {
+    "group": "text2sql",
+    "sessionProperties": {
+      "query_max_execution_time": "30s",
+      "query_max_run_time": "60s",
+      "query_max_scan_physical_bytes": "2GB"
+    }
+  },
+  { "group": "etl", "sessionProperties": { "query_max_execution_time": "30m" } }
+]

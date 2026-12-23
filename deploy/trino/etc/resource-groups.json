@@ -1,0 +1,12 @@
+{
+  "rootGroups": [
+    { "name": "text2sql", "softMemoryLimit": "30%", "hardConcurrencyLimit": 10, "maxQueued": 50 },
+    { "name": "etl", "softMemoryLimit": "60%", "hardConcurrencyLimit": 2, "maxQueued": 10 },
+    { "name": "restricted", "softMemoryLimit": "5%", "hardConcurrencyLimit": 1, "maxQueued": 1 }
+  ],
+  "selectors": [
+    { "authenticatedUser": "svc-text2sql", "group": "text2sql" },
+    { "authenticatedUser": "etl", "group": "etl" },
+    { "group": "restricted" }
+  ]
+}
