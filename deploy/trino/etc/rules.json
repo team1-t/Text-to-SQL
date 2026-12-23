@@ -1,0 +1,36 @@
+{
+  "catalogs": [
+    { "user": "etl", "catalog": "dwh_write", "allow": "all" },
+    { "user": "etl", "catalog": "system", "allow": "read-only" },
+    { "user": "etl|admin|svc-.*", "allow": "none" },
+    { "catalog": "dwh", "allow": "read-only" },
+    { "allow": "none" }
+  ],
+  "schemas": [
+    { "owner": false }
+  ],
+  "tables": [
+    {
+      "user": "etl",
+      "catalog": "dwh_write",
+      "schema": "hr|projects|finance|common",
+      "privileges": ["SELECT", "INSERT", "DELETE", "OWNERSHIP"]
+    },
+    { "user": "etl", "catalog": "system", "schema": "metadata", "privileges": ["SELECT"] },
+    { "catalog": "dwh", "schema": "hr|projects|finance|common", "privileges": ["SELECT"] },
+    { "privileges": [] }
+  ],
+  "queries": [
+    { "allow": ["execute"] }
+  ],
+  "impersonation": [
+    { "original_user": "svc-text2sql", "new_user": "etl|admin|svc-.*", "allow": false },
+    { "original_user": "svc-text2sql", "new_user": ".*", "allow": true }
+  ],
+  "system_session_properties": [
+    { "allow": false }
+  ],
+  "catalog_session_properties": [
+    { "allow": false }
+  ]
+}

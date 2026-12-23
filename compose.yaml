@@ -1,4 +1,5 @@
-# Локальная инфраструктура для разработки: PostgreSQL (БД приложения), DWH (витрины) и Keycloak (вход и JWT).
+# Локальная инфраструктура для разработки: PostgreSQL (БД приложения), DWH (витрины), Trino (выполнение SQL)
+# и Keycloak (вход и JWT).
 # Backend и AI-сервис запускаются на машине разработчика (см. README.md).
 # Перед первым запуском: cp .env.example .env
 name: text2sql
@@ -45,6 +46,40 @@ services:
       timeout: 3s
       retries: 20
 
+  # Выпускает сертификат и файл паролей Trino, затем завершается. На стенде вместо него используются Docker secrets.
+  trino-secrets:
+    build: ./deploy/trino/secrets
+    environment:
+      TRINO_PASSWORD: ${TRINO_PASSWORD:?задайте в .env}
+      TRINO_ETL_PASSWORD: ${TRINO_ETL_PASSWORD:?задайте в .env}
+    volumes:
+      - trino-secrets:/run/trino-secrets
+
+  trino:
+    # Версия не ниже 484: в ней появился параметр opa.identity.extra-credentials-keys (ADR-0006).
+    image: trinodb/trino:484
+    # Куча JVM занимает 80% этого предела (deploy/trino/etc/jvm.config).
+    mem_limit: 3g
+    environment:
+      TRINO_SHARED_SECRET: ${TRINO_SHARED_SECRET:?задайте в .env}
+      DWH_READER_PASSWORD: ${DWH_READER_PASSWORD:?задайте в .env}
+      DWH_WRITER_PASSWORD: ${DWH_WRITER_PASSWORD:?задайте в .env}
+    ports:
+      - "127.0.0.1:${TRINO_PORT:-8443}:8443"
+    volumes:
+      - ./deploy/trino/etc:/etc/trino:ro
+      - trino-secrets:/run/trino-secrets:ro
+    depends_on:
+      dwh:
+        condition: service_healthy
+      trino-secrets:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/usr/lib/trino/bin/health-check"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
   keycloak:
     build:
       context: ./deploy/keycloak
@@ -70,4 +105,5 @@ services:
 volumes:
   postgres-data:
   dwh-data:
+  trino-secrets:
   keycloak-data:

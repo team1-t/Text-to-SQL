@@ -10,9 +10,9 @@
 | `ai-service/` | FastAPI; модели Pydantic генерируются из контракта |
 | `frontend/` | Angular |
 | `docs/` | требования, архитектура, ADR, контракты API (`docs/api/`) |
-| `deploy/` | конфигурация локального окружения: инициализация PostgreSQL, витрины DWH, realm Keycloak |
+| `deploy/` | конфигурация локального окружения: инициализация PostgreSQL, витрины DWH, Trino, realm Keycloak |
 | `scripts/` | вспомогательные скрипты |
-| `compose.yaml` | локальная инфраструктура: PostgreSQL, DWH и Keycloak |
+| `compose.yaml` | локальная инфраструктура: PostgreSQL, DWH, Trino и Keycloak |
 
 ## Требования
 
@@ -33,7 +33,7 @@
    docker compose up -d --build --wait
    ```
 
-   Если `.env` создан раньше, добавьте в него параметры `DWH_*` из `.env.example`.
+   Если `.env` создан раньше, добавьте в него параметры `DWH_*` и `TRINO_*` из `.env.example`.
 
    Keycloak импортирует realm только при первом запуске. Если у вас уже есть окружение без двухфакторного входа, остановите его командой `docker compose stop` и запустите вместо команды выше `docker compose -p text2sql-auth up -d --build --wait`. Отдельный проект создаст чистые тома для Keycloak и обеих БД, сохранив прежние данные. Для управления этим окружением используйте тот же флаг `-p text2sql-auth`.
 
@@ -75,8 +75,7 @@
 | Keycloak | `127.0.0.1:8180` (`KEYCLOAK_PORT`), консоль администратора `/admin` |
 | PostgreSQL | `127.0.0.1:5433` (`POSTGRES_PORT`) |
 | DWH | `127.0.0.1:5434` (`DWH_PORT`), база `dwh` |
-
-Порт 8080 оставлен для Trino.
+| Trino | `https://127.0.0.1:8443` (`TRINO_PORT`) |
 
 ## Витрины DWH
 
@@ -105,6 +104,31 @@ docker compose exec dwh psql -U postgres -d dwh -f /docker-entrypoint-initdb.d/0
 docker compose rm -sf dwh && docker volume rm text2sql_dwh-data && docker compose up -d --wait dwh
 ```
 
+## Trino
+
+Trino выполняет SQL к витринам и подключается к DWH двумя каталогами: `dwh` — только чтение, `dwh_write` — загрузка. Конфигурация — `deploy/trino/etc/`. Вход только по HTTPS с паролем; сертификат и файл паролей создаёт контейнер `trino-secrets`, который затем завершается.
+
+| Пользователь | Права | Пароль в `.env` |
+|---|---|---|
+| `svc-text2sql` | выполняет запросы от имени сотрудника, собственного доступа к данным не имеет | `TRINO_PASSWORD` |
+| `etl` | загрузка витрин через `dwh_write` | `TRINO_ETL_PASSWORD` |
+
+Консоль запросов от имени сотрудника `developer` (потребуется пароль `svc-text2sql`):
+
+```bash
+docker compose exec trino trino --server https://localhost:8443 --truststore-path /run/trino-secrets/ca.crt --user svc-text2sql --password --session-user developer
+```
+
+```sql
+SELECT department_code, count(*) FROM dwh.hr.dim_employee GROUP BY 1;
+```
+
+До подключения OPA права задаёт файл `deploy/trino/etc/rules.json`: персональные данные не маскируются, строки по подразделению не фильтруются. После изменения конфигурации перезапустите Trino:
+
+```bash
+docker compose restart trino
+```
+
 ## Проверки
 
 ```bash
@@ -121,6 +145,10 @@ npx @redocly/cli@2.82.0 lint --config docs/api/redocly.yaml
 
 ```bash
 docker compose up -d --wait dwh && scripts/check-dwh.sh
+```
+
+```bash
+docker compose up -d --build --wait trino && scripts/check-trino.py
 ```
 
 Те же проверки выполняет CI (`.github/workflows/ci.yml`) для каждого Pull Request в `develop` и `main`.

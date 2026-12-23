@@ -1,3 +1,4 @@
 # Docker runs PostgreSQL initialization scripts inside Linux containers.
 /deploy/postgres/initdb/*.sh text eol=lf
 /deploy/dwh/initdb/* text eol=lf
+/deploy/trino/secrets/*.sh text eol=lf
