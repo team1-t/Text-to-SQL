@@ -63,6 +63,21 @@ jobs:
         if: failure()
         run: docker compose logs dwh
 
+  trino:
+    name: Trino
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Запуск DWH и Trino
+        run: |
+          cp .env.example .env
+          docker compose up -d --build --wait trino
+      - name: Проверка доступа к витринам
+        run: scripts/check-trino.py
+      - name: Журнал Trino
+        if: failure()
+        run: docker compose logs trino-secrets trino
+
   ai-service:
     name: AI-сервис
     runs-on: ubuntu-latest
